@@ -42,4 +42,4 @@ O workflow `.github/workflows/deploy-pages.yml` só executa por acionamento manu
 
 ## Legado desktop
 
-O diretório `desktop/` e o backend legado ficam preservados no repositório enquanto a migração web é revisada. Eles não fazem parte do build estático de Pages.
+O código anterior fica preservado em `desktop/`, `server/` e nos scripts antigos como referência. Os entrypoints, dependências e comandos de empacotamento Electron foram removidos do pacote ativo. Essas fontes não fazem parte do build estático de Pages.
