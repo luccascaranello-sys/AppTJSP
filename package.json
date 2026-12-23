@@ -14,6 +14,7 @@
     "db:migrate": "drizzle-kit migrate",
     "dev:static": "node --input-type=module -e \"import { createServer } from 'vite'; const server=await createServer({server:{host:process.env.HOST||'127.0.0.1',port:Number(process.env.PORT||'3000'),strictPort:true}}); await server.listen(); server.printUrls()\"",
     "build:static": "vite build",
+    "package:static": "node scripts/package-static.mjs",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
     "check:secrets": "node scripts/check-package-secrets.mjs",
     "check:model-assets": "node scripts/check-model-assets.mjs",

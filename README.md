@@ -19,6 +19,7 @@ Abra o endereço local mostrado pelo Vite. A IA só baixa o modelo depois de cli
 pnpm check
 pnpm test
 pnpm build:static
+pnpm package:static
 pnpm check:bundle
 pnpm check:model-assets
 pnpm verify:protected
@@ -26,6 +27,8 @@ pnpm check:secrets
 ```
 
 O build estático sai em `dist/public` e usa `/AppTJSP/` como base, o caminho do repositório no GitHub Pages. Antes do build, Vite confere os hashes fixos do corpus jurídico e do PDF de origem.
+
+`pnpm package:static` gera `dist/CalculaTJSP-web-1.0.0.zip` com o site, as licenças e o manifesto de hashes. Os pesos do modelo, segredos e backups não entram no pacote. O workflow de publicação também disponibiliza esse ZIP como artefato da execução no GitHub Actions.
 
 ## IA local no navegador
 
