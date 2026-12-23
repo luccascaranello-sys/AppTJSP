@@ -1,0 +1,7 @@
+{
+  "name": "calculatjsp-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CalculaTJSP desktop application",
+  "main": "main.cjs"
+}

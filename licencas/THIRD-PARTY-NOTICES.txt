@@ -1,0 +1,23 @@
+﻿CalculaTJSP
+
+Modelo Qwen3-4B-Instruct-2507, quantizaÃ§Ã£o Q4_K_M
+RepositÃ³rio: https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF
+Modelo original: https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507
+LicenÃ§a do modelo original: Apache License 2.0
+QuantizaÃ§Ã£o por: bartowski; consulte o model card incluÃ­do.
+SHA-256 do GGUF: 2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e
+
+llama.cpp
+Release oficial: b12034 (Windows CPU x64)
+RepositÃ³rio: https://github.com/ggml-org/llama.cpp
+LicenÃ§a: MIT
+SHA-256 do ZIP: 16c38cd9ff7487bf118a37808784245a2d639d844110f21fe9b373aaa40ff511
+
+Node.js
+VersÃ£o: 22.22.0 (Windows x64)
+DistribuiÃ§Ã£o oficial: https://nodejs.org/dist/v22.22.0/
+LicenÃ§a: MIT
+SHA-256 do ZIP: c97fa376d2becdc8863fcd3ca2dd9a83a9f3468ee7ccf7a6d076ec66a645c77a
+
+Electron 45.2.1 e Electron Builder 26.18.0
+Consulte as licenÃ§as dos pacotes npm instalados durante a compilaÃ§Ã£o.
