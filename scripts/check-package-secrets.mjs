@@ -9,6 +9,7 @@ const skipDirNames = new Set([
   "scratch",
   "downloads",
   "tmp",
+  "node_modules",
 ]);
 const secretFileNames = new Set([".env", ".env.local", ".env.production", "credentials.json", "id_rsa", "id_ed25519"]);
 const secretFileSuffixes = [".pem", ".p12", ".pfx", ".key"];
@@ -20,20 +21,21 @@ const contentPatterns = [
 ];
 
 const roots = process.argv.slice(2).map((entry) => path.resolve(entry));
-const scanRoots = (roots.length ? roots : [
+const packageScanRoots = [
   path.join(projectRoot, "dist"),
   path.join(projectRoot, "desktop"),
   path.join(projectRoot, "build", "windows", "electron-shell"),
   path.join(projectRoot, "build", "windows", "electron", "win-unpacked", "resources"),
   path.join(projectRoot, "build", "windows", "zip-stage"),
   path.join(projectRoot, "build", "windows", "app-runtime"),
-]).filter((root) => {
+];
+const scanRoots = (roots.length ? roots : [projectRoot, ...packageScanRoots]).filter((root) => {
   try {
     return statSync(root).isDirectory();
   } catch {
     return false;
   }
-});
+}).filter((root, index, all) => !all.some((parent, parentIndex) => parentIndex !== index && root.startsWith(`${parent}${path.sep}`)));
 
 function shouldSkipDir(name) {
   return skipDirNames.has(name);

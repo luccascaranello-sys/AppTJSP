@@ -38,7 +38,7 @@ O build estático sai em `dist/public` e usa `/AppTJSP/` como base, o caminho do
 
 ## Publicação
 
-O workflow `.github/workflows/deploy-pages.yml` só executa por acionamento manual (`workflow_dispatch`). A ativação de GitHub Pages e uma publicação pública ficam separadas da compilação e da revisão do código. O repositório deve continuar privado; os arquivos de modelo são carregados do host público indicado acima.
+O workflow `.github/workflows/deploy-pages.yml` só executa por acionamento manual (`workflow_dispatch`). GitHub Pages serve a aplicação estática e registra o IP dos visitantes para segurança. Valores, datas, instruções do caso, planilhas e resultados não são enviados; o navegador baixa apenas os arquivos estáticos e, quando solicitado, os assets de modelo fixados. A publicação exige repositório público neste plano do GitHub. Os arquivos legados também ficam acessíveis no repositório, mas não são copiados para o artefato Pages.
 
 ## Legado desktop
 

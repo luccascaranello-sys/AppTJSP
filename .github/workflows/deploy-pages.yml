@@ -28,6 +28,7 @@ jobs:
       - run: pnpm check
       - run: pnpm test
       - run: pnpm verify:protected
+      - run: pnpm audit:deps
       - run: pnpm check:model-assets
       - run: pnpm build:static
       - run: pnpm check:bundle

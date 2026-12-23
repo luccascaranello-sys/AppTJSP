@@ -107,7 +107,7 @@ export function LegalAiAssistant({ result, nature }: { result: CalculationResult
         <div className="legal-ai-citations"><BookOpenText size={14} /><span>Fonte documental: {generation.citations.map((item) => `p. ${item.page}`).join(", ")} — {generation.citations[0]?.source}.</span></div>
         <p className="legal-ai-disclaimer"><ShieldCheck size={14} />{generation.disclaimer}</p>
       </div>}
-      <p className="legal-ai-privacy">Os valores, datas e orientações do caso são processados no worker deste navegador e não são enviados pela rede. A rede é usada para carregar os arquivos estáticos fixados da aplicação e do modelo. Sem fallback para serviço externo de IA.</p>
+      <p className="legal-ai-privacy">Os valores, datas e orientações do caso são processados no worker deste navegador e não são enviados pela rede. A rede é usada para carregar os arquivos estáticos fixados da aplicação e do modelo. A hospedagem GitHub Pages registra o IP de acesso para segurança. Sem fallback para serviço externo de IA.</p>
     </section>
   );
 }
