@@ -1,34 +1,32 @@
 import { jsxLocPlugin } from "@builder.io/vite-plugin-jsx-loc";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import path from "node:path";
-import { defineConfig, type Plugin } from "vite";
-import { publicPlatformScript } from "./server/_core/publicConfig";
+import { defineConfig } from "vite";
 
-// Static development and static publishing use the same public-value whitelist
-// as Express. Runtime-only secrets never enter the browser bundle. Express keeps
-// serving this path dynamically when the application server is selected.
-function vitePluginPublicPlatformConfig(): Plugin {
-  return {
-    name: "manus-public-platform-config",
-    configureServer(server) {
-      server.middlewares.use("/api/platform/config.js", (_req, res) => {
-        res.setHeader("Content-Type", "application/javascript");
-        res.setHeader("Cache-Control", "no-store");
-        res.end(publicPlatformScript());
-      });
+// The static GitHub Pages project URL uses a path prefix. Development stays at /.
+const plugins = [
+  {
+    name: "verify-embedded-legal-corpus",
+    buildStart() {
+      const root = import.meta.dirname;
+      const corpus = readFileSync(path.join(root, "knowledge", "legal-corpus.json"));
+      const pdf = readFileSync(path.join(root, "knowledge", "source", "fundamentacao-juridica-app.pdf"));
+      const corpusHash = createHash("sha256").update(corpus).digest("hex");
+      const pdfHash = createHash("sha256").update(pdf).digest("hex");
+      if (corpusHash !== "1fda9c3942d3412de3bc86536583eadd9d8af881211c25de0612a254a37eb8c6") throw new Error("A integridade do corpus jurídico não pôde ser confirmada.");
+      if (pdfHash !== "202d916dad34da25e47bde6e55ada401ad42c6f15eaf3c60d21c9addaef5890f") throw new Error("A integridade do PDF jurídico original não pôde ser confirmada.");
     },
-    generateBundle() {
-      this.emitFile({ type: "asset", fileName: "api/platform/config.js", source: publicPlatformScript() });
-    },
-  };
-}
-
-// Deliberately do not attach the starter's Manus debug collector to this app.
-// Amounts, case dates, worksheet URLs, and legal rules are private case data.
-const plugins = [vitePluginPublicPlatformConfig(), react(), tailwindcss(), jsxLocPlugin()];
+  },
+  react(),
+  tailwindcss(),
+  jsxLocPlugin(),
+];
 
 export default defineConfig({
+  base: process.env.NODE_ENV === "production" ? "/AppTJSP/" : "/",
   plugins,
   resolve: {
     alias: {

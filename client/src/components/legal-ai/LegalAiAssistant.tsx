@@ -1,68 +1,74 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertCircle, BookOpenText, Copy, Cpu, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
 import type { CalculationResult, CreditNature } from "@/lib/types";
 
-type Status = {
-  available: boolean;
-  corpusAvailable?: boolean;
-  modelAvailable?: boolean;
-  source?: string;
-  reason?: string;
-};
+type Status = { available: boolean; modelLoaded?: boolean; corpusAvailable?: boolean; source?: string; reason?: string };
 type Citation = { page: number; title: string; source: string };
 type Generation = { text: string; citations: Citation[]; model: string; disclaimer: string };
+type WorkerMessage = { id: number; type: string; value: unknown };
 
 export function LegalAiAssistant({ result, nature }: { result: CalculationResult; nature: CreditNature }) {
+  const workerRef = useRef<Worker | null>(null);
+  const requestId = useRef(0);
   const [status, setStatus] = useState<Status | null>(null);
   const [checking, setChecking] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [progress, setProgress] = useState("");
   const [instruction, setInstruction] = useState("");
   const [generation, setGeneration] = useState<Generation | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
 
-  const refreshStatus = useCallback(async () => {
-    setChecking(true);
-    try {
-      const response = await fetch("/api/legal-ai/status", { cache: "no-store" });
-      const data = await response.json() as Status;
-      setStatus(data);
-    } catch {
-      setStatus({ available: false, reason: "Não foi possível consultar o serviço local." });
-    } finally { setChecking(false); }
+  useEffect(() => {
+    const worker = new Worker(new URL("./legal-ai.worker.ts", import.meta.url), { type: "module", name: "calculatjsp-legal-ai" });
+    workerRef.current = worker;
+    worker.onmessage = (event: MessageEvent<WorkerMessage>) => {
+      const message = event.data;
+      if (message.type === "progress") {
+        const value = message.value as { text?: string };
+        setProgress(value.text || "Preparando modelo local…");
+        return;
+      }
+      if (message.type === "status") {
+        setStatus(message.value as Status);
+        setChecking(false);
+        return;
+      }
+      if (message.type === "result") {
+        setGeneration(message.value as Generation);
+        setError("");
+        setGenerating(false);
+        setProgress("");
+        return;
+      }
+      if (message.type === "error") {
+        setError(String(message.value));
+        setGenerating(false);
+        setProgress("");
+        setChecking(false);
+      }
+    };
+    worker.onerror = () => {
+      setError("O worker local da microIA não pôde ser iniciado. O cálculo determinístico continua disponível.");
+      setChecking(false);
+      setGenerating(false);
+    };
+    worker.postMessage({ id: ++requestId.current, type: "status" });
+    return () => { worker.terminate(); workerRef.current = null; };
   }, []);
 
-  useEffect(() => { void refreshStatus(); }, [refreshStatus]);
-
-  const generate = async () => {
+  const generate = () => {
+    if (!workerRef.current) return;
     setGenerating(true);
     setError("");
     setGeneration(null);
-    try {
-      const response = await fetch("/api/legal-ai/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          nature,
-          coverageStart: result.coverageStart,
-          coverageEnd: result.coverageEnd,
-          originalAmount: result.originalAmount,
-          correctedPrincipal: result.correctedPrincipal,
-          interestTotal: result.interestTotal,
-          chargesTotal: result.chargesTotal,
-          total: result.total,
-          policyLabel: result.policyLabel,
-          roundingLabel: result.roundingLabel,
-          instruction: instruction.trim() || undefined,
-        }),
-      });
-      const data = await response.json() as Generation & { error?: string };
-      if (!response.ok) throw new Error(data.error || "Falha na geração local.");
-      setGeneration(data);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Não foi possível gerar a fundamentação.");
-      void refreshStatus();
-    } finally { setGenerating(false); }
+    setProgress("Verificando WebGPU e preparando o modelo…");
+    workerRef.current.postMessage({ id: ++requestId.current, type: "generate", request: {
+      nature, coverageStart: result.coverageStart, coverageEnd: result.coverageEnd,
+      originalAmount: result.originalAmount, correctedPrincipal: result.correctedPrincipal,
+      interestTotal: result.interestTotal, chargesTotal: result.chargesTotal, total: result.total,
+      policyLabel: result.policyLabel, roundingLabel: result.roundingLabel, instruction: instruction.trim() || undefined,
+    } });
   };
 
   const copy = async () => {
@@ -78,28 +84,30 @@ export function LegalAiAssistant({ result, nature }: { result: CalculationResult
   return (
     <section className="legal-ai-panel" aria-labelledby="legal-ai-heading">
       <div className="legal-ai-header">
-        <div className="legal-ai-title"><span className="step-label">ASSISTENTE LOCAL</span><h3 id="legal-ai-heading"><Sparkles size={18} /> MicroIA jurídica — fundamentação complementar</h3></div>
-        <span className={`legal-ai-status ${status?.available ? "is-ready" : "is-offline"}`}><span />{checking ? "Verificando" : status?.available ? "Modelo local disponível" : "Indisponível"}</span>
+        <div className="legal-ai-title"><span className="step-label">IA NO NAVEGADOR</span><h3 id="legal-ai-heading"><Sparkles size={18} /> MicroIA jurídica — fundamentação complementar</h3></div>
+        <span className={`legal-ai-status ${status?.available ? "is-ready" : "is-offline"}`}><span />{checking ? "Verificando" : status?.available ? "WebGPU disponível" : "Indisponível"}</span>
       </div>
       <p className="legal-ai-description">Gera um rascunho complementar com base na fundamentação jurídica incorporada ao aplicativo e nos dados já apurados. A IA não recalcula valores nem modifica os critérios.</p>
+      <p className="legal-ai-description">O modelo é baixado sob demanda (aproximadamente 2,3 GB) e executado localmente no navegador. A primeira inicialização pode levar alguns minutos.</p>
       <label className="legal-ai-label" htmlFor="legal-ai-instruction">Orientação adicional (opcional)</label>
       <textarea id="legal-ai-instruction" className="legal-ai-textarea" value={instruction} maxLength={1200} onChange={(event) => setInstruction(event.target.value)} placeholder="Ex.: redija em dois parágrafos e destaque a transição entre os regimes efetivamente abrangidos." />
       <div className="legal-ai-actions">
-        <button className="primary-action" type="button" onClick={() => void generate()} disabled={!status?.available || checking || generating}>
+        <button className="primary-action" type="button" onClick={generate} disabled={!status?.available || checking || generating}>
           {generating ? <RefreshCw size={15} className="legal-ai-spin" /> : <Cpu size={15} />}
-          {generating ? "Gerando localmente…" : generation ? "Gerar nova versão" : "Gerar fundamentação com IA"}
+          {generating ? "Executando no navegador…" : generation ? "Gerar nova versão" : "Baixar modelo e gerar"}
         </button>
-        <button className="secondary-action" type="button" onClick={() => void refreshStatus()} disabled={checking || generating}><RefreshCw size={14} /> Verificar serviço</button>
+        <button className="secondary-action" type="button" onClick={() => { setChecking(true); workerRef.current?.postMessage({ id: ++requestId.current, type: "status" }); }} disabled={checking || generating}><RefreshCw size={14} /> Verificar WebGPU</button>
       </div>
-      {!status?.available && !checking && <p className="legal-ai-notice"><AlertCircle size={15} />{status?.reason || "Inicie o servidor de inferência local para habilitar a microIA."} A minuta determinística e o cálculo permanecem disponíveis.</p>}
-      {error && <p className="legal-ai-error" role="alert"><AlertCircle size={15} />{error}</p>}
+      {generating && <p className="legal-ai-notice" role="status"><Cpu size={15} />{progress || "Preparando inferência local…"}</p>}
+      {!status?.available && !checking && <p className="legal-ai-notice"><AlertCircle size={15} />{status?.reason || error || "WebGPU indisponível. A minuta determinística e o cálculo permanecem disponíveis."}</p>}
+      {error && status?.available && <p className="legal-ai-error" role="alert"><AlertCircle size={15} />{error}</p>}
       {generation && <div className="legal-ai-output">
         <div className="legal-ai-output-heading"><b>Rascunho complementar gerado</b><button className="secondary-action" type="button" onClick={() => void copy()}><Copy size={14} />{copied ? "Copiado" : "Copiar texto"}</button></div>
         <div className="legal-ai-output-text" role="region" aria-label="Fundamentação jurídica gerada pela microIA" tabIndex={0}>{generation.text}</div>
         <div className="legal-ai-citations"><BookOpenText size={14} /><span>Fonte documental: {generation.citations.map((item) => `p. ${item.page}`).join(", ")} — {generation.citations[0]?.source}.</span></div>
         <p className="legal-ai-disclaimer"><ShieldCheck size={14} />{generation.disclaimer}</p>
       </div>}
-      <p className="legal-ai-privacy">Processamento restrito a serviços em loopback neste computador. Nenhum fallback remoto é utilizado.</p>
+      <p className="legal-ai-privacy">Os valores, datas e orientações do caso são processados no worker deste navegador e não são enviados pela rede. A rede é usada para carregar os arquivos estáticos fixados da aplicação e do modelo. Sem fallback para serviço externo de IA.</p>
     </section>
   );
 }

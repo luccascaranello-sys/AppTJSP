@@ -20,12 +20,14 @@
     "build:static": "vite build",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
     "check:secrets": "node scripts/check-package-secrets.mjs",
+    "check:model-assets": "node scripts/check-model-assets.mjs",
     "audit:deps": "pnpm audit --audit-level moderate",
     "knowledge:build": "node scripts/build-legal-corpus.mjs",
     "verify:protected": "node scripts/verify-protected-files.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
+    "@mlc-ai/web-llm": "0.2.80",
     "@radix-ui/react-accordion": "^1.2.12",
     "@radix-ui/react-alert-dialog": "^1.1.15",
     "@radix-ui/react-aspect-ratio": "^1.1.7",

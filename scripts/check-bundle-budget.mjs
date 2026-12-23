@@ -14,7 +14,12 @@ function assetsFor(html, pattern, label) {
   if (!paths.length) throw new Error(`Nenhum arquivo inicial de ${label} foi encontrado em dist/public/index.html.`);
   return paths.map((assetUrl) => {
     const pathname = new URL(assetUrl, "https://local.invalid").pathname;
-    const assetPath = path.resolve(outputRoot, `.${pathname}`);
+    // Vite includes the GitHub Pages project prefix in emitted URLs, while
+    // dist/public contains the files below that prefix directly.
+    const assetRelativePath = pathname.includes("/assets/")
+      ? pathname.slice(pathname.indexOf("/assets/") + 1)
+      : pathname.replace(/^\/+/, "");
+    const assetPath = path.resolve(outputRoot, assetRelativePath);
     if (!assetPath.startsWith(`${outputRoot}${path.sep}`)) throw new Error(`Caminho de ativo fora da pasta de build: ${assetUrl}`);
     return assetPath;
   });
