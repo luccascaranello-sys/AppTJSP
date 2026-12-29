@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { parseBrazilianAmount } from "@/lib/calculator";
 import { allocateToDates, calculateInstallments } from "@/lib/installments";
-import { readIndexFiles } from "@/lib/readIndexFiles";
+import { readIndexFiles, readPdfPages } from "@/lib/readIndexFiles";
 import { requiredSeries } from "@/lib/requiredSeries";
 import { exactMemoryCsv } from "@/lib/exactMemory";
 import type { ExactNature } from "@/lib/exactDateRules";
@@ -12,6 +12,7 @@ import { LegalAiAssistant } from "./legal-ai/LegalAiAssistant";
 import { emptyExpropriation, ExpropriationFields } from "./ExpropriationFields";
 import { parseExpropriationDraft } from "@/lib/expropriationInput";
 import { parseDailyMarkdown } from "@/lib/dailyMarkdown";
+import { extractDailyPdf } from "@/lib/dailyPdf";
 import type { DailySeriesMap } from "@/lib/dailySeries";
 
 type Entry = { id: string; date: string; amount: string };
@@ -96,7 +97,7 @@ export function ExactWorkbench() {
     {nature === "desapropriacao" && <ExpropriationFields value={expropriation} onChange={(value) => { setExpropriation(value); invalidate(); }} />}
     {mode !== "single" && <section aria-label="Vencimentos"><h3>Parcelas</h3>{entries.map((item, index) => <div className="installment-row" key={item.id}><span className="installment-number">{index + 1}</span><label className="field-block"><span>Vencimento</span><input type="date" value={item.date} onChange={(event) => { setEntries((current) => current.map((row) => row.id === item.id ? { ...row, date: event.target.value } : row)); invalidate(); }} /></label>{mode === "individual" && <label className="field-block"><span>Valor</span><input inputMode="decimal" value={item.amount} onChange={(event) => { setEntries((current) => current.map((row) => row.id === item.id ? { ...row, amount: event.target.value } : row)); invalidate(); }} /></label>}{entries.length > 1 && <button type="button" onClick={() => { setEntries((current) => current.filter((row) => row.id !== item.id)); invalidate(); }}>Remover</button>}</div>)}<button type="button" onClick={() => { setEntries((current) => [...current, entry()]); invalidate(); }}>Adicionar parcela</button></section>}
     <label className="field-block"><span>Tabelas Markdown ou PDF com texto selecionável</span><input type="file" multiple accept=".md,.pdf,text/markdown,application/pdf" disabled={busy} onChange={(event) => { void load(Array.from(event.target.files ?? [])); event.target.value = ""; }} /></label>
-    <label className="field-block"><span>Tabela diária em Markdown (opcional)</span><input type="file" accept=".md,text/markdown,text/plain" disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; setDaily({}); setDailyFile(""); invalidate(); if (!file) return; if (file.size > 20 * 1024 * 1024) { setError("O arquivo diário excede 20 MB."); return; } setBusy(true); void file.text().then((text) => { setDaily(parseDailyMarkdown(text)); setDailyFile(file.name); }).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Falha ao ler série diária.")).finally(() => setBusy(false)); }} /><small>Informe Data e colunas com o índice e “fator diário” ou “percentual diário”.</small></label>
+    <label className="field-block"><span>Tabela diária em Markdown ou PDF com texto (opcional)</span><input type="file" accept=".md,.pdf,text/markdown,text/plain,application/pdf" disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; setDaily({}); setDailyFile(""); invalidate(); if (!file) return; if (file.size > 20 * 1024 * 1024) { setError("O arquivo diário excede 20 MB."); return; } if (!/\.(md|pdf)$/i.test(file.name)) { setError("Envie um arquivo Markdown ou PDF."); return; } setBusy(true); const reading = /\.pdf$/i.test(file.name) ? readPdfPages(file).then(extractDailyPdf) : file.text().then(parseDailyMarkdown); void reading.then((data) => { setDaily(data); setDailyFile(file.name); }).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Falha ao ler série diária.")).finally(() => setBusy(false)); }} /><small>Informe Data e colunas com o índice e “fator diário” ou “percentual diário”.</small></label>
     {dailyFile && <p>{dailyFile}: séries diárias {Object.keys(daily).join(", ")}.</p>}
     {dataset && <><p>{dataset.fileName}: {dataset.records.length} competências.</p>{dataset.warnings.map((warning) => <p key={warning}>{warning}</p>)}<ExactSeriesSelector dataset={dataset} required={required.filter((purpose) => !daily[purpose])} value={selection} onChange={(value) => { setSelection(value); invalidate(); }} /></>}
     {error && <p role="alert">{error}</p>}

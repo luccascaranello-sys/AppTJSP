@@ -3,7 +3,7 @@ import { readIndexMarkdown } from "./markdownAdapter";
 import { extractPdfTable, type PdfPageText } from "./pdfTable";
 import type { ParsedDataset } from "./types";
 
-async function readPdf(file: File): Promise<ParsedDataset> {
+export async function readPdfPages(file: File): Promise<PdfPageText[]> {
   const pdfjs = await import("pdfjs-dist");
   const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
   pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
@@ -22,7 +22,7 @@ async function readPdf(file: File): Promise<ParsedDataset> {
       pages.push({ items });
       page.cleanup();
     }
-    return extractPdfTable(pages, file.name);
+    return pages;
   } finally { await task.destroy(); }
 }
 
@@ -33,7 +33,7 @@ export async function readIndexFiles(files: File[]): Promise<ParsedDataset> {
   const parsed: ParsedDataset[] = [];
   for (const file of files) {
     if (/\.md$/i.test(file.name)) parsed.push(await readIndexMarkdown(file, budget));
-    else if (/\.pdf$/i.test(file.name)) parsed.push(await readPdf(file));
+    else if (/\.pdf$/i.test(file.name)) parsed.push(extractPdfTable(await readPdfPages(file), file.name));
     else throw new Error(`Formato não aceito: ${file.name}. Use Markdown ou PDF com texto selecionável.`);
   }
   const merged = mergeTjspMarkdownDatasets(parsed);
