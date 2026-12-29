@@ -11,6 +11,8 @@ import { detectedSeries, ExactSeriesSelector, type SeriesDraft } from "./ExactSe
 import { LegalAiAssistant } from "./legal-ai/LegalAiAssistant";
 import { emptyExpropriation, ExpropriationFields } from "./ExpropriationFields";
 import { parseExpropriationDraft } from "@/lib/expropriationInput";
+import { parseDailyMarkdown } from "@/lib/dailyMarkdown";
+import type { DailySeriesMap } from "@/lib/dailySeries";
 
 type Entry = { id: string; date: string; amount: string };
 type Mode = "single" | "allocated" | "individual";
@@ -28,6 +30,8 @@ export function ExactWorkbench() {
   const [end, setEnd] = useState("");
   const [entries, setEntries] = useState<Entry[]>(() => [entry()]);
   const [dataset, setDataset] = useState<ParsedDataset | null>(null);
+  const [daily, setDaily] = useState<DailySeriesMap>({});
+  const [dailyFile, setDailyFile] = useState("");
   const [selection, setSelection] = useState<SeriesDraft>({});
   const [expropriation, setExpropriation] = useState(emptyExpropriation);
   const [error, setError] = useState("");
@@ -50,12 +54,13 @@ export function ExactWorkbench() {
   const run = () => {
     invalidate();
     try {
-      if (!nature || !dataset) throw new Error("Escolha a natureza e envie a tabela de índices.");
+      if (!nature || (!dataset && !dailyFile)) throw new Error("Escolha a natureza e envie a tabela de índices.");
       if (phase !== "pre") throw new Error("O cálculo só está disponível antes da expedição do requisitório.");
       const expropriationCase = nature === "desapropriacao" ? parseExpropriationDraft(expropriation, end) : undefined;
       const needed = requiredSeries(nature, start, end);
       const series: SelectedSeriesMap = {};
       for (const purpose of needed) {
+        if (daily[purpose]) continue;
         const item = selection[purpose];
         if (!item?.column || !item.representation) throw new Error(`Identifique a série ${purpose} e seu formato.`);
         series[purpose] = { column: item.column, representation: item.representation };
@@ -64,17 +69,18 @@ export function ExactWorkbench() {
         : mode === "allocated" ? allocateToDates(parseBrazilianAmount(amount), entries.map((item) => item.date))
           : entries.map((item) => ({ dueDate: item.date, amount: parseBrazilianAmount(item.amount) }));
       if (values.some((item) => item.dueDate < start || item.dueDate > end)) throw new Error("Cada vencimento deve estar dentro do período informado.");
-      setResult(calculateInstallments({ nature, endDate: end, installments: values, dataset, series, expropriation: expropriationCase }));
+      const source = dataset ?? { fileName: dailyFile, sheetName: "Séries diárias", headerRow: 1, dateColumn: 0, columns: ["Data"], records: [], warnings: [] };
+      setResult(calculateInstallments({ nature, endDate: end, installments: values, dataset: source, series, dailySeries: daily, expropriation: expropriationCase }));
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível calcular."); }
   };
   const download = () => {
-    if (!result || !dataset || !nature) return;
+    if (!result || !nature || (!dataset && !dailyFile)) return;
     const series: SelectedSeriesMap = {};
     for (const purpose of required) {
       const item = selection[purpose];
       if (item?.column && item.representation) series[purpose] = { column: item.column, representation: item.representation };
     }
-    const csv = exactMemoryCsv({ nature, source: dataset.fileName, endDate: end, series, installments: result.installments });
+    const csv = exactMemoryCsv({ nature, source: [dataset?.fileName, dailyFile].filter(Boolean).join("; "), endDate: end, series, dailyPurposes: Object.keys(daily), installments: result.installments });
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = "memoria-calculo-tjsp.csv"; anchor.click(); URL.revokeObjectURL(url);
   };
@@ -90,7 +96,9 @@ export function ExactWorkbench() {
     {nature === "desapropriacao" && <ExpropriationFields value={expropriation} onChange={(value) => { setExpropriation(value); invalidate(); }} />}
     {mode !== "single" && <section aria-label="Vencimentos"><h3>Parcelas</h3>{entries.map((item, index) => <div className="installment-row" key={item.id}><span className="installment-number">{index + 1}</span><label className="field-block"><span>Vencimento</span><input type="date" value={item.date} onChange={(event) => { setEntries((current) => current.map((row) => row.id === item.id ? { ...row, date: event.target.value } : row)); invalidate(); }} /></label>{mode === "individual" && <label className="field-block"><span>Valor</span><input inputMode="decimal" value={item.amount} onChange={(event) => { setEntries((current) => current.map((row) => row.id === item.id ? { ...row, amount: event.target.value } : row)); invalidate(); }} /></label>}{entries.length > 1 && <button type="button" onClick={() => { setEntries((current) => current.filter((row) => row.id !== item.id)); invalidate(); }}>Remover</button>}</div>)}<button type="button" onClick={() => { setEntries((current) => [...current, entry()]); invalidate(); }}>Adicionar parcela</button></section>}
     <label className="field-block"><span>Tabelas Markdown ou PDF com texto selecionável</span><input type="file" multiple accept=".md,.pdf,text/markdown,application/pdf" disabled={busy} onChange={(event) => { void load(Array.from(event.target.files ?? [])); event.target.value = ""; }} /></label>
-    {dataset && <><p>{dataset.fileName}: {dataset.records.length} competências.</p>{dataset.warnings.map((warning) => <p key={warning}>{warning}</p>)}<ExactSeriesSelector dataset={dataset} required={required} value={selection} onChange={(value) => { setSelection(value); invalidate(); }} /></>}
+    <label className="field-block"><span>Tabela diária em Markdown (opcional)</span><input type="file" accept=".md,text/markdown,text/plain" disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; setDaily({}); setDailyFile(""); invalidate(); if (!file) return; if (file.size > 20 * 1024 * 1024) { setError("O arquivo diário excede 20 MB."); return; } setBusy(true); void file.text().then((text) => { setDaily(parseDailyMarkdown(text)); setDailyFile(file.name); }).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Falha ao ler série diária.")).finally(() => setBusy(false)); }} /><small>Informe Data e colunas com o índice e “fator diário” ou “percentual diário”.</small></label>
+    {dailyFile && <p>{dailyFile}: séries diárias {Object.keys(daily).join(", ")}.</p>}
+    {dataset && <><p>{dataset.fileName}: {dataset.records.length} competências.</p>{dataset.warnings.map((warning) => <p key={warning}>{warning}</p>)}<ExactSeriesSelector dataset={dataset} required={required.filter((purpose) => !daily[purpose])} value={selection} onChange={(value) => { setSelection(value); invalidate(); }} /></>}
     {error && <p role="alert">{error}</p>}
     <button type="button" onClick={run} disabled={busy}>Calcular</button>
     {result && nature && <div aria-live="polite"><h3>Resultado</h3><p>Original: {money(result.original)} · Principal: {money(result.principal)} · Juros: {money(result.interest)} · Total: {money(result.total)}</p><button type="button" onClick={download}>Exportar memória CSV</button>{result.installments.map((item, index) => <details key={index}><summary>Parcela {index + 1}: {money(item.total)}</summary>{item.lines.map((line) => <p key={line.from}>{line.from} a {line.to}: {line.rule.correction}, {line.rule.interest}; correção {money(line.correction)}, juros {money(line.interest)}</p>)}</details>)}<LegalAiAssistant nature={nature} result={{ coverageStart: start, coverageEnd: end, originalAmount: result.original, correctedPrincipal: result.principal, interestTotal: result.interest, chargesTotal: 0, total: result.total, policyLabel: "Datas exatas inclusivas; fatores compostos e juros simples proporcionais aos dias de cada mês.", roundingLabel: "Sem arredondamento intermediário; valores monetários exibidos em centavos." }} /></div>}
