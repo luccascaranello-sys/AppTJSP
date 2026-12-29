@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractPdfTable } from "./pdfTable";
+import { extractPdfTable, groupPdfLines } from "./pdfTable";
 import { identifySeries, representationOf } from "./seriesIdentification";
 
 describe("leitura de tabela PDF", () => {
@@ -19,6 +19,15 @@ describe("leitura de tabela PDF", () => {
   });
   it("recusa documento sem camada de texto", () => {
     expect(() => extractPdfTable([{ items: [] }], "scan.pdf")).toThrow(/sem texto selecionável/i);
+  });
+  it("agrupa linhas próximas sem misturar linhas seguintes e recusa coordenadas inválidas", () => {
+    const lines = groupPdfLines([{ text: "b", x: 20, y: 100.9, width: 5 }, { text: "a", x: 10, y: 101, width: 5 }, { text: "c", x: 10, y: 98, width: 5 }]);
+    expect(lines.map((line) => line.map((item) => item.text))).toEqual([["a", "b"], ["c"]]);
+    expect(() => groupPdfLines([{ text: "x", x: Number.NaN, y: 1, width: 1 }])).toThrow(/posições de texto inválidas/);
+  });
+  it("limita cabeçalhos repetidos antes de procurar candidatos", () => {
+    const headers = Array.from({ length: 65 }, (_, index) => ({ text: "SELIC", x: index * 10, y: 200, width: 5 }));
+    expect(() => extractPdfTable([{ items: [...headers, { text: "jan/22", x: 0, y: 100, width: 5 }] }], "synthetic.pdf")).toThrow(/cabeçalhos demais/);
   });
   it("não confunde a coluna TR intermediária com SELIC ausente", () => {
     const result = extractPdfTable([{ items: [

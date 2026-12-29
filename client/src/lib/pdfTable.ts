@@ -23,11 +23,14 @@ function numeric(text: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-function group(items: PositionedText[]): PositionedText[][] {
+/** A ordenação por altura permite agrupar comparando apenas a última linha. */
+export function groupPdfLines(items: PositionedText[]): PositionedText[][] {
+  if (items.length > 250_000) throw new Error("A página contém texto demais para leitura local segura.");
+  if (items.some((item) => !Number.isFinite(item.x) || !Number.isFinite(item.y) || !Number.isFinite(item.width))) throw new Error("O PDF contém posições de texto inválidas.");
   const lines: PositionedText[][] = [];
   for (const item of [...items].filter((entry) => entry.text.trim()).sort((a, b) => b.y - a.y)) {
-    const line = lines.find((candidate) => Math.abs(candidate[0].y - item.y) < 2);
-    if (line) line.push(item); else lines.push([item]);
+    const line = lines.at(-1);
+    if (line && Math.abs(line[0].y - item.y) < 2) line.push(item); else lines.push([item]);
   }
   return lines.map((line) => line.sort((a, b) => a.x - b.x));
 }
@@ -42,7 +45,7 @@ export function extractPdfTable(pages: PdfPageText[], fileName: string): ParsedD
   const warnings = new Set<string>();
   const seenColumns = new Set<string>();
   for (let page = 0; page < pages.length; page++) {
-    const lines = group(pages[page].items);
+    const lines = groupPdfLines(pages[page].items);
     const firstDataY = lines.find((line) => line.some((item) => month(item.text)))?.[0].y;
     if (firstDataY === undefined) continue;
     const headerItems = pages[page].items.filter((item) => item.y > firstDataY);
@@ -61,7 +64,9 @@ export function extractPdfTable(pages: PdfPageText[], fileName: string): ParsedD
     // Títulos do TJSP podem estar quebrados em linhas centralizadas. O índice
     // da tabela CNJ tem composição histórica: preservá-lo sem rotulá-lo como
     // uma série pura de IPCA-E evita seleção automática indevida para todo o período.
-    for (const anchor of headerItems.filter((item) => /^tabela res cnj$/.test(key(item.text)))) {
+    const anchors = headerItems.filter((item) => /^tabela res cnj$/.test(key(item.text)));
+    if (anchors.length > 64 || recognized.length > 64 || otherCenters.length > 64) throw new Error("O PDF contém cabeçalhos demais para leitura segura.");
+    for (const anchor of anchors) {
       const center = anchor.x + anchor.width / 2;
       const fragments = headerItems.filter((item) => Math.abs(item.x + item.width / 2 - center) < 12 && item.y <= anchor.y && anchor.y - item.y < 40).sort((a, b) => b.y - a.y).map((item) => item.text).join(" ");
       const title = key(fragments);
