@@ -3,6 +3,7 @@ import type { ExactNature } from "./exactDateRules";
 import type { SelectedSeriesMap } from "./monthlySeries";
 import type { ParsedDataset } from "./types";
 import type { ExpropriationCase } from "./expropriation";
+import type { DailySeriesMap } from "./dailySeries";
 
 /** Distribui o valor sem arredondamento intermediário. */
 export function allocateToDates(total: number, dates: string[]): ExactInstallment[] {
@@ -11,7 +12,7 @@ export function allocateToDates(total: number, dates: string[]): ExactInstallmen
   return dates.map((dueDate, index) => ({ dueDate, amount: index === dates.length - 1 ? total - share * (dates.length - 1) : share }));
 }
 
-export function calculateInstallments(input: { nature: ExactNature; installments: ExactInstallment[]; endDate: string; dataset: ParsedDataset; series: SelectedSeriesMap; expropriation?: ExpropriationCase }): { original: number; principal: number; interest: number; total: number; installments: ExactResult[] } {
+export function calculateInstallments(input: { nature: ExactNature; installments: ExactInstallment[]; endDate: string; dataset: ParsedDataset; series: SelectedSeriesMap; dailySeries?: DailySeriesMap; expropriation?: ExpropriationCase }): { original: number; principal: number; interest: number; total: number; installments: ExactResult[] } {
   if (!input.installments.length) throw new Error("Informe ao menos uma parcela.");
   const sum = input.installments.reduce((total, item) => total + item.amount, 0);
   if (!Number.isFinite(sum) || sum <= 0 || input.installments.some((item) => !Number.isFinite(item.amount) || item.amount <= 0)) throw new Error("Informe valor positivo para cada parcela.");
