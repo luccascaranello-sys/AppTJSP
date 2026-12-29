@@ -1,6 +1,10 @@
 import { createTjspMarkdownReadBudget, mergeTjspMarkdownDatasets } from "./tjspMarkdown";
-import { readIndexMarkdown } from "./markdownAdapter";
+import { parseIndexMarkdown } from "./markdownAdapter";
 import { extractPdfTable, type PdfPageText } from "./pdfTable";
+import { extractDailyPdf } from "./dailyPdf";
+import { parseDailyMarkdown } from "./dailyMarkdown";
+import type { DailySeriesMap } from "./dailySeries";
+import type { SeriesPurpose } from "./seriesIdentification";
 import type { ParsedDataset } from "./types";
 
 export async function readPdfPages(file: File): Promise<PdfPageText[]> {
@@ -26,16 +30,46 @@ export async function readPdfPages(file: File): Promise<PdfPageText[]> {
   } finally { await task.destroy(); }
 }
 
-export async function readIndexFiles(files: File[]): Promise<ParsedDataset> {
+export interface ImportedTables { monthly: ParsedDataset | null; daily: DailySeriesMap; dailyFiles: string[] }
+
+export async function readIndexFiles(files: File[]): Promise<ImportedTables> {
   if (!files.length || files.length > 5) throw new Error("Selecione de um a cinco arquivos.");
   if (files.some((file) => file.size > 20 * 1024 * 1024) || files.reduce((sum, file) => sum + file.size, 0) > 50 * 1024 * 1024) throw new Error("Limite de 20 MB por arquivo e 50 MB no total excedido.");
   const budget = createTjspMarkdownReadBudget();
   const parsed: ParsedDataset[] = [];
+  const daily: DailySeriesMap = {};
+  const dailyFiles: string[] = [];
+  const mergeDaily = (next: DailySeriesMap, fileName: string) => {
+    for (const [name, values] of Object.entries(next) as Array<[SeriesPurpose, Record<string, number>]>) {
+      const destination = daily[name] ?? {};
+      for (const [date, value] of Object.entries(values)) {
+        if (Object.hasOwn(destination, date) && destination[date] !== value) throw new Error(`Valores diários conflitantes para ${name} em ${date}.`);
+        destination[date] = value;
+      }
+      daily[name] = destination;
+    }
+    dailyFiles.push(fileName);
+  };
   for (const file of files) {
-    if (/\.md$/i.test(file.name)) parsed.push(await readIndexMarkdown(file, budget));
-    else if (/\.pdf$/i.test(file.name)) parsed.push(extractPdfTable(await readPdfPages(file), file.name));
+    if (/\.md$/i.test(file.name)) {
+      if (file.type && !["text/markdown", "text/x-markdown", "text/plain", "application/octet-stream"].includes(file.type)) throw new Error(`Tipo de arquivo Markdown inválido: ${file.name}.`);
+      const text = await file.text();
+      if (text.length > 1_000_000 || text.length > budget.charactersRemaining) throw new Error("O tamanho do texto Markdown excede o limite de leitura.");
+      budget.charactersRemaining -= text.length;
+      if (/\|\s*(?:\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})\s*\|/.test(text)) mergeDaily(parseDailyMarkdown(text), file.name);
+      else parsed.push(parseIndexMarkdown(text, file.name));
+    }
+    else if (/\.pdf$/i.test(file.name)) {
+      const pages = await readPdfPages(file);
+      const hasDailyDates = pages.some((page) => page.items.some((item) => /^(?:\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})$/.test(item.text.trim())));
+      const hasMonthlyDates = pages.some((page) => page.items.some((item) => /^(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[/-]\d{2,4}$/i.test(item.text.trim())));
+      const hasDailyHeader = pages.some((page) => page.items.some((item) => /diári[oa]|diari[oa]/i.test(item.text)));
+      if (hasDailyDates && hasMonthlyDates && hasDailyHeader) throw new Error("O PDF mistura tabelas mensais e diárias; separe-as em arquivos para evitar perda de dados.");
+      if (hasDailyDates && (hasDailyHeader || !hasMonthlyDates)) mergeDaily(extractDailyPdf(pages), file.name);
+      else parsed.push(extractPdfTable(pages, file.name));
+    }
     else throw new Error(`Formato não aceito: ${file.name}. Use Markdown ou PDF com texto selecionável.`);
   }
-  const merged = mergeTjspMarkdownDatasets(parsed);
-  return { ...merged, warnings: parsed.flatMap((dataset) => dataset.warnings) };
+  const merged = parsed.length ? mergeTjspMarkdownDatasets(parsed) : null;
+  return { monthly: merged && { ...merged, warnings: parsed.flatMap((dataset) => dataset.warnings) }, daily, dailyFiles };
 }
