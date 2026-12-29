@@ -1,13 +1,21 @@
 import type { ParsedDataset } from "./types";
+import { monthlyFactor } from "./monthlySeries";
 
 export type SeriesPurpose = "ipca-e" | "ipca" | "ipca-15" | "selic" | "poupanca";
 export type SeriesRepresentation = "monthly-percent" | "monthly-factor" | "index-level" | "cumulative-percent";
 export interface SeriesIdentification { column: string | null; representation: SeriesRepresentation | null; candidates: string[] }
 
 const normalized = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9%]+/g, " ").trim();
+function representationOf(column: string): SeriesRepresentation | null {
+  const key = normalized(column);
+  return /\b(fator acumulado|indice|numero indice)\b/.test(key) ? "index-level"
+    : /acumulad/.test(key) && /%|percentual/.test(key) ? "cumulative-percent"
+    : /\bfator mensal\b/.test(key) ? "monthly-factor"
+    : /variacao mensal|taxa mensal|%/.test(key) && !/acumulad/.test(key) ? "monthly-percent" : null;
+}
 
 /** Apenas escolhe automaticamente quando existe uma opção identificável e inequívoca. */
-export function identifySeries(dataset: ParsedDataset, purpose: SeriesPurpose): SeriesIdentification {
+export function identifySeries(dataset: ParsedDataset, purpose: SeriesPurpose, months: string[] = []): SeriesIdentification {
   const candidates = dataset.columns.filter((name, index) => {
     if (index === dataset.dateColumn) return false;
     const key = normalized(name);
@@ -17,12 +25,19 @@ export function identifySeries(dataset: ParsedDataset, purpose: SeriesPurpose): 
     if (purpose === "selic") return /\bselic\b/.test(key);
     return /\bpoupanca\b/.test(key);
   });
-  const column = candidates.length === 1 ? candidates[0] : null;
+  let column = candidates.length === 1 ? candidates[0] : null;
+  if (!column && months.length && candidates.length > 1) {
+    const usable = candidates.flatMap((name) => {
+      const representation = representationOf(name);
+      if (!representation) return [];
+      try { return [{ name, representation, factors: months.map((month) => monthlyFactor(dataset, { column: name, representation }, month, purpose)) }]; }
+      catch { return []; }
+    });
+    if (usable.length === 1) column = usable[0].name;
+    else if (usable.length > 1 && usable.every((item) => item.factors.every((factor, index) => Math.abs(factor - usable[0].factors[index]) < 1e-8))) {
+      column = usable.find((item) => item.representation === "monthly-percent" || item.representation === "monthly-factor")?.name ?? usable[0].name;
+    }
+  }
   if (!column) return { column: null, representation: null, candidates };
-  const key = normalized(column);
-  const representation: SeriesRepresentation | null = /\b(fator acumulado|indice|numero indice)\b/.test(key) ? "index-level"
-    : /acumulad/.test(key) && /%|percentual/.test(key) ? "cumulative-percent"
-    : /\bfator mensal\b/.test(key) ? "monthly-factor"
-      : /variacao mensal|taxa mensal|%/.test(key) && !/acumulad/.test(key) ? "monthly-percent" : null;
-  return { column, representation, candidates };
+  return { column, representation: representationOf(column), candidates };
 }

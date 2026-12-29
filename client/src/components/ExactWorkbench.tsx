@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { parseBrazilianAmount } from "@/lib/calculator";
 import { allocateToDates, calculateInstallments } from "@/lib/installments";
 import { readIndexFiles } from "@/lib/readIndexFiles";
-import { requiredSeries } from "@/lib/requiredSeries";
+import { requiredMonths, requiredSeries } from "@/lib/requiredSeries";
 import { exactMemoryCsv } from "@/lib/exactMemory";
 import { buildExactMinute } from "@/lib/exactMinute";
 import type { ExactNature } from "@/lib/exactDateRules";
@@ -38,17 +38,19 @@ export function ExactWorkbench() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ReturnType<typeof calculateInstallments> | null>(null);
   const [copied, setCopied] = useState(false);
-  const required = useMemo(() => {
-    if (!nature || !start || !end) return [];
-    try { return requiredSeries(nature, start, end); } catch { return []; }
+  const months = useMemo(() => {
+    if (!nature || !start || !end) return {};
+    try { return requiredMonths(nature, start, end); } catch { return {}; }
   }, [nature, start, end]);
+  const required = Object.keys(months) as ReturnType<typeof requiredSeries>;
+  useEffect(() => { if (dataset) setSelection(detectedSeries(dataset, months)); }, [dataset, months]);
 
   const invalidate = () => { setResult(null); setError(""); };
   const load = async (files: File[]) => {
     invalidate(); setDataset(null); setSelection({}); setDaily({}); setDailyFile("");
     if (!files.length) return;
     setBusy(true);
-    try { const parsed = await readIndexFiles(files); setDataset(parsed.monthly); setSelection(parsed.monthly ? detectedSeries(parsed.monthly) : {}); setDaily(parsed.daily); setDailyFile(parsed.dailyFiles.join("; ")); }
+    try { const parsed = await readIndexFiles(files); setDataset(parsed.monthly); setSelection(parsed.monthly ? detectedSeries(parsed.monthly, months) : {}); setDaily(parsed.daily); setDailyFile(parsed.dailyFiles.join("; ")); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao ler tabela."); }
     finally { setBusy(false); }
   };
@@ -103,7 +105,7 @@ export function ExactWorkbench() {
     {mode !== "single" && <section aria-label="Vencimentos"><h3>Parcelas</h3>{entries.map((item, index) => <div className="installment-row" key={item.id}><span className="installment-number">{index + 1}</span><label className="field-block"><span>Vencimento</span><input type="date" value={item.date} onChange={(event) => { setEntries((current) => current.map((row) => row.id === item.id ? { ...row, date: event.target.value } : row)); invalidate(); }} /></label>{mode === "individual" && <label className="field-block"><span>Valor</span><input inputMode="decimal" value={item.amount} onChange={(event) => { setEntries((current) => current.map((row) => row.id === item.id ? { ...row, amount: event.target.value } : row)); invalidate(); }} /></label>}{entries.length > 1 && <button type="button" onClick={() => { setEntries((current) => current.filter((row) => row.id !== item.id)); invalidate(); }}>Remover</button>}</div>)}<button type="button" onClick={() => { setEntries((current) => [...current, entry()]); invalidate(); }}>Adicionar parcela</button></section>}
     <label className="field-block"><span>Tabelas Markdown ou PDF com texto selecionável</span><input type="file" multiple accept=".md,.pdf,text/markdown,application/pdf" disabled={busy} onChange={(event) => { void load(Array.from(event.target.files ?? [])); event.target.value = ""; }} /><small>O app identifica séries mensais e diárias; cabeçalhos devem indicar a série e seus valores.</small></label>
     {dailyFile && <p>{dailyFile}: séries diárias {Object.keys(daily).join(", ")}.</p>}
-    {dataset && <><p>{dataset.fileName}: {dataset.records.length} competências.</p>{dataset.warnings.map((warning) => <p key={warning}>{warning}</p>)}<ExactSeriesSelector dataset={dataset} required={required.filter((purpose) => !daily[purpose])} value={selection} onChange={(value) => { setSelection(value); invalidate(); }} /></>}
+    {dataset && <><p>{dataset.fileName}: {dataset.records.length} competências.</p>{dataset.warnings.map((warning) => <p key={warning}>{warning}</p>)}<ExactSeriesSelector dataset={dataset} required={required.filter((purpose) => !daily[purpose])} months={months} value={selection} onChange={(value) => { setSelection(value); invalidate(); }} /></>}
     {error && <p role="alert">{error}</p>}
     <button className="primary-action" type="button" onClick={run} disabled={busy}>Calcular</button>
     {result && nature && <div className="result-section" aria-live="polite"><h3>Resultado</h3><p>Original: {money(result.original)} · Principal: {money(result.principal)} · Juros: {money(result.interest)} · Total: {money(result.total)}</p><button className="secondary-action" type="button" onClick={download}>Exportar memória CSV</button>{result.installments.map((item, index) => <details key={index}><summary>Parcela {index + 1}: {money(item.total)}</summary>{item.lines.map((line) => <p key={line.from}>{line.from} a {line.to}: {line.rule.correction}, {line.rule.interest}; correção {money(line.correction)}, juros {money(line.interest)}</p>)}</details>)}<section className="minute-area"><h3>Texto para revisão</h3><button className="secondary-action" type="button" onClick={() => void copyMinute()}>{copied ? "Copiado" : "Copiar texto"}</button><div className="minute-text" style={{ whiteSpace: "pre-wrap" }} tabIndex={0}>{minute}</div></section><LegalAiAssistant nature={nature} result={{ coverageStart: start, coverageEnd: end, originalAmount: result.original, correctedPrincipal: result.principal, interestTotal: result.interest, chargesTotal: 0, total: result.total, policyLabel: "Datas exatas inclusivas; fatores compostos e juros simples proporcionais aos dias de cada mês.", roundingLabel: "Sem arredondamento intermediário; valores monetários exibidos em centavos." }} /></div>}

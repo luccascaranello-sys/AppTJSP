@@ -2,23 +2,24 @@ import { useMemo } from "react";
 import { identifySeries, type SeriesPurpose, type SeriesRepresentation } from "@/lib/seriesIdentification";
 import type { SelectedSeriesMap } from "@/lib/monthlySeries";
 import type { ParsedDataset } from "@/lib/types";
+import type { RequiredMonths } from "@/lib/requiredSeries";
 
 export type SeriesDraft = Partial<Record<SeriesPurpose, { column?: string; representation?: SeriesRepresentation }>>;
 const labels: Record<SeriesPurpose, string> = { "ipca-e": "IPCA-E", ipca: "IPCA", "ipca-15": "IPCA-15", selic: "SELIC", poupanca: "Poupança" };
 const purposes: SeriesPurpose[] = ["ipca-e", "ipca", "ipca-15", "selic", "poupanca"];
 
-export function detectedSeries(dataset: ParsedDataset): SelectedSeriesMap {
+export function detectedSeries(dataset: ParsedDataset, months: RequiredMonths = {}): SelectedSeriesMap {
   const result: SelectedSeriesMap = {};
   for (const purpose of purposes) {
-    const found = identifySeries(dataset, purpose);
+    const found = identifySeries(dataset, purpose, months[purpose]);
     if (found.column && found.representation) result[purpose] = { column: found.column, representation: found.representation };
   }
   return result;
 }
 
 /** Exibe escolhas manuais somente quando a coluna ou seu formato não são identificáveis. */
-export function ExactSeriesSelector({ dataset, required, value, onChange }: { dataset: ParsedDataset; required: SeriesPurpose[]; value: SeriesDraft; onChange: (value: SeriesDraft) => void }) {
-  const detections = useMemo(() => Object.fromEntries(purposes.map((purpose) => [purpose, identifySeries(dataset, purpose)])) as Record<SeriesPurpose, ReturnType<typeof identifySeries>>, [dataset]);
+export function ExactSeriesSelector({ dataset, required, months, value, onChange }: { dataset: ParsedDataset; required: SeriesPurpose[]; months: RequiredMonths; value: SeriesDraft; onChange: (value: SeriesDraft) => void }) {
+  const detections = useMemo(() => Object.fromEntries(purposes.map((purpose) => [purpose, identifySeries(dataset, purpose, months[purpose])])) as Record<SeriesPurpose, ReturnType<typeof identifySeries>>, [dataset, months]);
   const options = dataset.columns.filter((_, index) => index !== dataset.dateColumn);
   return <section aria-label="Séries identificadas">
     <h3>Séries da tabela</h3>

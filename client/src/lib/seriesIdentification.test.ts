@@ -20,4 +20,15 @@ describe("identificação automática de séries", () => {
     expect(identifySeries(dataset(["Competência", "IPCA-E"]), "ipca-e").representation).toBeNull();
     expect(identifySeries(dataset(["Competência", "IPCA-E fator acumulado"]), "ipca-e").representation).toBe("index-level");
   });
+  it("escolhe a única série com cobertura no período necessário", () => {
+    const source = dataset(["Competência", "SELIC mensal A (%)", "SELIC mensal B (%)"]);
+    source.records = [{ month: "2022-01", rowNumber: 1, values: { "SELIC mensal A (%)": 1, "SELIC mensal B (%)": null } }, { month: "2022-02", rowNumber: 2, values: { "SELIC mensal A (%)": 2, "SELIC mensal B (%)": 3 } }];
+    expect(identifySeries(source, "selic", ["2022-01", "2022-02"]).column).toBe("SELIC mensal A (%)");
+    expect(identifySeries(source, "selic", ["2022-02"]).column).toBeNull();
+  });
+  it("prefere variação mensal quando séries equivalentes cobrem o período", () => {
+    const source = dataset(["Competência", "SELIC mensal (%)", "SELIC fator acumulado"]);
+    source.records = [{ month: "2022-01", rowNumber: 1, values: { "SELIC mensal (%)": 0, "SELIC fator acumulado": 100 } }, { month: "2022-02", rowNumber: 2, values: { "SELIC mensal (%)": 2, "SELIC fator acumulado": 102 } }];
+    expect(identifySeries(source, "selic", ["2022-02"]).column).toBe("SELIC mensal (%)");
+  });
 });
