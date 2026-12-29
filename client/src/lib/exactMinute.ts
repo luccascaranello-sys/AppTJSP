@@ -12,7 +12,7 @@ export function buildExactMinute(input: { nature: ExactNature; start: string; en
   const original = input.installments.reduce((sum, item) => sum + item.original, 0);
   const principal = input.installments.reduce((sum, item) => sum + item.principal, 0);
   const interest = input.installments.reduce((sum, item) => sum + item.interest, 0);
-  const periods = input.installments.flatMap((item, index) => item.lines.map((line) => `Parcela ${index + 1}, de ${date(line.from)} a ${date(line.to)}: correção ${line.rule.correction.toUpperCase()}; juros ${interestLabels[line.rule.interest]}; fator ${line.factor.toPrecision(10)}; taxa proporcional ${(line.interestRate * 100).toPrecision(8)}%; correção ${money(line.correction)} e juros ${money(line.interest)}.`));
+  const periods = input.installments.flatMap((item, index) => item.lines.map((line) => `Parcela ${index + 1}, de ${date(line.from)} a ${date(line.to)}: correção ${line.rule.correction.toUpperCase()}; juros ${interestLabels[line.rule.interest]}; fator ${line.factor.toPrecision(10)}; taxa proporcional ${(line.interestRate * 100).toPrecision(8)}%; base dos juros ${money(line.interestBase)}; correção ${money(line.correction)} e juros ${money(line.interest)}.`));
   return [
     "MEMÓRIA DE CÁLCULO — RASCUNHO PARA CONFERÊNCIA",
     `Natureza informada: ${labels[input.nature]}. Período informado: ${date(input.start)} a ${date(input.end)}. Fase anterior à expedição declarada pelo usuário.`,

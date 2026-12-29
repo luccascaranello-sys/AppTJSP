@@ -29,6 +29,7 @@ describe("cálculo por datas exatas", () => {
     expect(result.lines.map((line) => [line.from, line.to])).toEqual([["2021-12-01", "2021-12-14"], ["2021-12-15", "2021-12-31"], ["2022-01-01", "2022-01-01"]]);
     expect(result.lines[0].interest).toBe(0);
     expect(result.lines[1].interest).toBeCloseTo(600 * 0.06 * 17 / 365, 10);
+    expect(result.lines[1].interestBase).toBeCloseTo(600, 10);
     expect(result.lines[2].interest).toBe(0);
   });
 });

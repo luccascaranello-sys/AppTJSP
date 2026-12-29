@@ -6,7 +6,7 @@ import { validateExpropriation, type ExpropriationCase } from "./expropriation";
 import { dailyIntervalFactor, type DailySeriesMap } from "./dailySeries";
 
 export interface ExactInstallment { dueDate: string; amount: number }
-export interface ExactLine { from: string; to: string; rule: ExactRule; factor: number; interestRate: number; correction: number; interest: number; principal: number }
+export interface ExactLine { from: string; to: string; rule: ExactRule; factor: number; interestRate: number; interestBase: number; correction: number; interest: number; principal: number }
 export interface ExactResult { original: number; principal: number; interest: number; total: number; lines: ExactLine[] }
 
 function validDate(input: string): Date {
@@ -71,10 +71,11 @@ export function calculateExactInstallment(input: { nature: ExactNature; installm
     const interestRate = rule.interest === "compensatorios" && compensation && compensation.applicable && cursor >= compensation.start
       ? compensation.rate * days / annualDays
       : dailySavings === null ? prorateSimpleMonthlyRate(monthlyRate, days, daysInMonth) : dailySavings - 1;
-    const lineInterest = rule.interest === "compensatorios" ? compensationBase * interestRate : principal * interestRate;
+    const interestBase = rule.interest === "none" ? 0 : rule.interest === "compensatorios" ? compensationBase : principal;
+    const lineInterest = interestBase * interestRate;
     interest += lineInterest;
     if (![principal, interest, principal + interest].every((value) => Number.isFinite(value) && Math.abs(value) <= 10_000_000_000)) throw new Error("Resultado excede o limite técnico de precisão.");
-    lines.push({ from, to: dateKey(previousDay(after)), rule, factor, interestRate, correction, interest: lineInterest, principal });
+    lines.push({ from, to: dateKey(previousDay(after)), rule, factor, interestRate, interestBase, correction, interest: lineInterest, principal });
     cursor = after;
   }
   return { original: installment.amount, principal, interest, total: principal + interest, lines };
