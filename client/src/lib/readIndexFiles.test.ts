@@ -15,4 +15,15 @@ describe("importação automática de tabelas", () => {
   it("rejeita valores diários conflitantes", async () => {
     await expect(readIndexFiles([daily("a.md", "1,001"), daily("b.md", "1,002")])).rejects.toThrow(/conflitantes/);
   });
+  it("combina célula vazia de uma tabela com valor da outra, em ambas as ordens", async () => {
+    const empty = md("vazia.md", "| Competência | IPCA mensal (%) |\n|---|---|\n| 2022-01 |  |");
+    for (const files of [[empty, monthly], [monthly, empty]]) {
+      const result = await readIndexFiles(files);
+      expect(result.monthly?.records[0].values["IPCA — variação mensal (%)"]).toBe(0.5);
+    }
+  });
+  it("rejeita dois valores mensais diferentes para a mesma competência", async () => {
+    const conflict = md("outro.md", "| Competência | IPCA mensal (%) |\n|---|---|\n| 2022-01 | 0,7 |");
+    await expect(readIndexFiles([monthly, conflict])).rejects.toThrow(/conflitantes/);
+  });
 });

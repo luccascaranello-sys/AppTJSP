@@ -1,4 +1,5 @@
-import { createTjspMarkdownReadBudget, mergeTjspMarkdownDatasets } from "./tjspMarkdown";
+import { createTjspMarkdownReadBudget } from "./tjspMarkdown";
+import { mergeIndexDatasets } from "./mergeIndexDatasets";
 import { parseIndexMarkdown } from "./markdownAdapter";
 import { extractPdfTable, type PdfPageText } from "./pdfTable";
 import { extractDailyPdf } from "./dailyPdf";
@@ -70,6 +71,6 @@ export async function readIndexFiles(files: File[]): Promise<ImportedTables> {
     }
     else throw new Error(`Formato não aceito: ${file.name}. Use Markdown ou PDF com texto selecionável.`);
   }
-  const merged = parsed.length ? mergeTjspMarkdownDatasets(parsed) : null;
-  return { monthly: merged && { ...merged, warnings: parsed.flatMap((dataset) => dataset.warnings) }, daily, dailyFiles };
+  const merged = parsed.length ? mergeIndexDatasets(parsed) : null;
+  return { monthly: merged, daily, dailyFiles };
 }
