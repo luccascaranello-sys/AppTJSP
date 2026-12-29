@@ -2,12 +2,12 @@ import { legalRate, prorateMonthlyFactor, prorateSimpleMonthlyRate } from "./dai
 import { rulesOnDate, type ExactNature, type ExactRule } from "./exactDateRules";
 import { createMonthlyLookup, monthlyFactor, priorMonth, type MonthlyLookup, type SelectedSeriesMap } from "./monthlySeries";
 import type { ParsedDataset } from "./types";
-import { validateExpropriation, type ExpropriationCase } from "./expropriation";
+import { compensationCoverageStart, validateExpropriation, type ExpropriationCase } from "./expropriation";
 import { dailyIntervalFactor, type DailySeriesMap } from "./dailySeries";
 
 export interface ExactInstallment { dueDate: string; amount: number }
 export interface ExactLine { from: string; to: string; rule: ExactRule; factor: number; interestRate: number; interestBase: number; correction: number; interest: number; principal: number }
-export interface ExactResult { original: number; principal: number; interest: number; total: number; lines: ExactLine[] }
+export interface ExactResult { dueDate: string; original: number; principal: number; interest: number; total: number; lines: ExactLine[] }
 
 function validDate(input: string): Date {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input)) throw new Error("Informe datas exatas válidas.");
@@ -26,35 +26,35 @@ export function calculateExactInstallment(input: { nature: ExactNature; installm
   const { nature, installment, dataset, series } = input;
   const lookup = input.monthlyLookup ?? createMonthlyLookup(dataset);
   const end = validDate(input.endDate);
-  let cursor = validDate(installment.dueDate);
-  if (end < cursor) throw new Error("O vencimento precisa ser anterior ou igual ao termo final.");
+  const due = validDate(installment.dueDate);
+  if (end < due) throw new Error("O vencimento precisa ser anterior ou igual ao termo final.");
   if (!Number.isFinite(installment.amount) || installment.amount <= 0 || installment.amount > 10_000_000_000) throw new Error("Informe valor positivo dentro do limite técnico de R$ 10 bilhões.");
   if (nature === "desapropriacao" && !input.expropriation) throw new Error("Informe os dados da desapropriação para calcular os juros compensatórios.");
   const compensation = nature === "desapropriacao" && input.expropriation ? validateExpropriation(input.expropriation) : null;
   if (compensation && dateKey(compensation.end) !== input.endDate) throw new Error("O termo final da desapropriação diverge do termo final do cálculo.");
-  if (compensation?.applicable && compensation.rate > 0 && compensation.start < cursor && compensation.start <= end && compensation.start < new Date("2022-01-01T00:00:00.000Z")) {
-    throw new Error("O início dos juros compensatórios antecede o vencimento da parcela. Esta configuração ainda não é suportada e não será calculada parcialmente.");
-  }
+  let cursor = validDate(compensationCoverageStart(installment.dueDate, nature === "desapropriacao" ? input.expropriation : undefined));
   const share = input.compensationShare ?? 1;
   if (!Number.isFinite(share) || share <= 0 || share > 1) throw new Error("Rateio inválido da base compensatória.");
   let compensationBase = compensation ? compensation.base * share : 0;
-  let principal = installment.amount;
+  let principal = 0;
   let interest = 0;
   const lines: ExactLine[] = [];
   while (cursor <= end) {
+    if (cursor.getTime() === due.getTime()) principal = installment.amount;
     const from = dateKey(cursor);
     const rule = rulesOnDate(nature, from);
     const month = from.slice(0, 7);
     const daysInMonth = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 0)).getUTCDate();
     let after = nextDay(cursor);
-    while (after <= end && dateKey(after).slice(0, 7) === month && sameRule(rule, rulesOnDate(nature, dateKey(after))) && !(compensation && cursor < compensation.start && after >= compensation.start)) after = nextDay(after);
+    while (after <= end && dateKey(after).slice(0, 7) === month && sameRule(rule, rulesOnDate(nature, dateKey(after))) && !(compensation && cursor < compensation.start && after >= compensation.start) && !(cursor < due && after >= due)) after = nextDay(after);
     const days = (after.getTime() - cursor.getTime()) / 86_400_000;
     const through = dateKey(previousDay(after));
     const dailyFactor = dailyIntervalFactor(input.dailySeries ?? {}, rule.correction, from, through);
     const factor = dailyFactor ?? prorateMonthlyFactor(monthlyFactor(dataset, series[rule.correction], month, rule.correction, lookup), days, daysInMonth);
     const before = principal;
     principal *= factor;
-    compensationBase *= factor;
+    const compensationBaseBefore = compensationBase;
+    if (compensation && cursor >= compensation.start) compensationBase *= factor;
     const correction = principal - before;
     let monthlyRate = 0;
     if (rule.interest === "0.5-percent-month") monthlyRate = 0.005;
@@ -75,12 +75,25 @@ export function calculateExactInstallment(input: { nature: ExactNature; installm
     const interestRate = rule.interest === "compensatorios" && compensation && compensation.applicable && cursor >= compensation.start
       ? compensation.rate * days / annualDays
       : dailySavings === null ? prorateSimpleMonthlyRate(monthlyRate, days, daysInMonth) : dailySavings - 1;
-    const interestBase = rule.interest === "none" ? 0 : rule.interest === "compensatorios" ? compensationBase : principal;
+    let compensationInterestBase = compensationBase;
+    if (rule.interest === "compensatorios" && compensation && compensation.applicable && cursor >= compensation.start) {
+      let dailyBase = compensationBaseBefore;
+      let sum = 0;
+      const dailyValues = input.dailySeries?.[rule.correction];
+      const evenFactor = Math.pow(factor, 1 / days);
+      for (let day = 0; day < days; day++) {
+        const key = dateKey(new Date(cursor.getTime() + day * 86_400_000));
+        dailyBase *= dailyValues ? dailyValues[key] : evenFactor;
+        sum += dailyBase;
+      }
+      compensationInterestBase = sum / days;
+    }
+    const interestBase = rule.interest === "none" ? 0 : rule.interest === "compensatorios" ? compensationInterestBase : principal;
     const lineInterest = interestBase * interestRate;
     interest += lineInterest;
     if (![principal, interest, principal + interest].every((value) => Number.isFinite(value) && Math.abs(value) <= 10_000_000_000)) throw new Error("Resultado excede o limite técnico de precisão.");
     lines.push({ from, to: dateKey(previousDay(after)), rule, factor, interestRate, interestBase, correction, interest: lineInterest, principal });
     cursor = after;
   }
-  return { original: installment.amount, principal, interest, total: principal + interest, lines };
+  return { dueDate: installment.dueDate, original: installment.amount, principal, interest, total: principal + interest, lines };
 }

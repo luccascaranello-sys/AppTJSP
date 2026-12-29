@@ -40,7 +40,7 @@ describe("casos numéricos de aceitação com dados fictícios", () => {
   });
   it("conta 29 de fevereiro nos juros compensatórios simples", () => {
     const dataset = source([["2020-02", 0, 0, 0, 0, 0], ["2020-03", 0, 0, 0, 0, 0]]);
-    const result = calculateExactInstallment({ nature: "desapropriacao", installment: { dueDate: "2020-02-28", amount: 1000 }, endDate: "2020-03-01", dataset, series, expropriation: { kind: "common", possessionDate: "2020-02-28", titleDate: "2020-02-28", endDate: "2020-03-01", offer: 400, award: 1000, lostProfitsProven: true, socialFunctionExclusion: false, annualRatePercent: 6 } });
-    expect(result.interest).toBeCloseTo(600 * 0.06 * 3 / 366, 10);
+    const result = calculateExactInstallment({ nature: "desapropriacao", installment: { dueDate: "2020-02-28", amount: 1000 }, endDate: "2020-03-01", dataset, series, expropriation: { kind: "common", taking: "direct", possessionDate: "2020-02-28", titleDate: "", endDate: "2020-03-01", offer: 400, award: 1000, lostProfitsProven: true, socialFunctionExclusion: false, annualRatePercent: 6 } });
+    expect(result.interest).toBeCloseTo(680 * 0.06 * 3 / 366, 10);
   });
 });

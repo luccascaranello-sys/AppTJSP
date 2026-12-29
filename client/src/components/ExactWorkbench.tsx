@@ -12,6 +12,7 @@ import { detectedSeries, ExactSeriesSelector, type SeriesDraft } from "./ExactSe
 import { LegalAiAssistant } from "./legal-ai/LegalAiAssistant";
 import { emptyExpropriation, ExpropriationFields } from "./ExpropriationFields";
 import { parseExpropriationDraft } from "@/lib/expropriationInput";
+import { compensationCoverageStart } from "@/lib/expropriation";
 import type { DailySeriesMap } from "@/lib/dailySeries";
 
 type Entry = { id: string; date: string; amount: string };
@@ -42,11 +43,20 @@ export function ExactWorkbench() {
   if (mode !== "single" && start && end) {
     try { coverageStart = earliestDueDate(start, end, entries.map((item) => item.date)); } catch { /* Os campos incompletos serão apontados ao calcular. */ }
   }
+  if (nature === "desapropriacao" && coverageStart && end) {
+    try { coverageStart = compensationCoverageStart(coverageStart, parseExpropriationDraft(expropriation, end)); } catch { /* Dados incompletos serão apontados ao calcular. */ }
+  }
   const months = useMemo(() => {
     if (!nature || !coverageStart || !end) return {};
     try { return requiredMonths(nature, coverageStart, end); } catch { return {}; }
   }, [nature, coverageStart, end]);
   const required = Object.keys(months) as ReturnType<typeof requiredSeries>;
+  const activeSeries: SelectedSeriesMap = {};
+  for (const purpose of required) {
+    const item = selection[purpose];
+    if (!daily[purpose] && item?.column && item.representation) activeSeries[purpose] = { column: item.column, representation: item.representation };
+  }
+  const activeDaily = required.filter((purpose) => Boolean(daily[purpose]));
   useEffect(() => { if (dataset) setSelection(detectedSeries(dataset, months)); }, [dataset, months]);
 
   const invalidate = () => { setResult(null); setError(""); };
@@ -66,7 +76,7 @@ export function ExactWorkbench() {
       const expropriationCase = nature === "desapropriacao" ? parseExpropriationDraft(expropriation, end) : undefined;
       const dates = mode === "single" ? [start] : entries.map((item) => item.date);
       const actualStart = earliestDueDate(start, end, dates);
-      const needed = requiredSeries(nature, actualStart, end);
+      const needed = requiredSeries(nature, compensationCoverageStart(actualStart, expropriationCase), end);
       const series: SelectedSeriesMap = {};
       for (const purpose of needed) {
         if (daily[purpose]) continue;
@@ -83,16 +93,11 @@ export function ExactWorkbench() {
   };
   const download = () => {
     if (!result || !nature || (!dataset && !dailyFile)) return;
-    const series: SelectedSeriesMap = {};
-    for (const purpose of required) {
-      const item = selection[purpose];
-      if (item?.column && item.representation) series[purpose] = { column: item.column, representation: item.representation };
-    }
-    const csv = exactMemoryCsv({ nature, source: [dataset?.fileName, dailyFile].filter(Boolean).join("; "), endDate: end, series, dailyPurposes: Object.keys(daily), installments: result.installments });
+    const csv = exactMemoryCsv({ nature, source: [dataset?.fileName, dailyFile].filter(Boolean).join("; "), endDate: end, series: activeSeries, dailyPurposes: activeDaily, expropriation: nature === "desapropriacao" ? parseExpropriationDraft(expropriation, end) : undefined, installments: result.installments });
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = "memoria-calculo-tjsp.csv"; anchor.click(); URL.revokeObjectURL(url);
   };
-  const minute = result && nature ? buildExactMinute({ nature, start, end, source: [dataset?.fileName, dailyFile].filter(Boolean).join("; "), installments: result.installments }) : "";
+  const minute = result && nature ? buildExactMinute({ nature, start, end, source: [dataset?.fileName, dailyFile].filter(Boolean).join("; "), series: activeSeries, dailyPurposes: activeDaily, expropriation: nature === "desapropriacao" ? parseExpropriationDraft(expropriation, end) : undefined, installments: result.installments }) : "";
   const copyMinute = async () => {
     try { await navigator.clipboard.writeText(minute); setCopied(true); window.setTimeout(() => setCopied(false), 1600); }
     catch { setError("Não foi possível copiar automaticamente. Selecione o texto e copie manualmente."); }
@@ -113,6 +118,6 @@ export function ExactWorkbench() {
     {dataset && <><p>{dataset.fileName}: {dataset.records.length} competências.</p>{dataset.warnings.map((warning) => <p key={warning}>{warning}</p>)}<ExactSeriesSelector dataset={dataset} required={required.filter((purpose) => !daily[purpose])} months={months} value={selection} onChange={(value) => { setSelection(value); invalidate(); }} /></>}
     {error && <p role="alert">{error}</p>}
     <button className="primary-action" type="button" onClick={run} disabled={busy}>Calcular</button>
-    {result && nature && <div className="result-section" aria-live="polite"><h3>Resultado</h3><p>Original: {money(result.original)} · Principal: {money(result.principal)} · Juros: {money(result.interest)} · Total: {money(result.total)}</p><button className="secondary-action" type="button" onClick={download}>Exportar memória CSV</button>{result.installments.map((item, index) => <details key={index}><summary>Parcela {index + 1}: {money(item.total)}</summary>{item.lines.map((line) => <p key={line.from}>{line.from} a {line.to}: {line.rule.correction}, {line.rule.interest}; correção {money(line.correction)}, juros {money(line.interest)}</p>)}</details>)}<section className="minute-area"><h3>Texto para revisão</h3><button className="secondary-action" type="button" onClick={() => void copyMinute()}>{copied ? "Copiado" : "Copiar texto"}</button><div className="minute-text" style={{ whiteSpace: "pre-wrap" }} tabIndex={0}>{minute}</div></section><LegalAiAssistant nature={nature} result={{ coverageStart, coverageEnd: end, originalAmount: result.original, correctedPrincipal: result.principal, interestTotal: result.interest, chargesTotal: 0, total: result.total, policyLabel: "Datas exatas inclusivas; SELIC única de 01/01/2022 a 09/09/2025; desde 10/09/2025, IPCA e taxa legal simples: máximo de SELIC acumulada dividida pelo fator IPCA-15 anterior menos 1 e zero. Regimes anteriores dependem da natureza e constam no memorial.", roundingLabel: "Sem arredondamento intermediário; valores monetários exibidos em centavos." }} /></div>}
+    {result && nature && <div className="result-section" aria-live="polite"><h3>Resultado</h3><p>Original: {money(result.original)} · Principal: {money(result.principal)} · Juros: {money(result.interest)} · Total: {money(result.total)}</p><button className="secondary-action" type="button" onClick={download}>Exportar memória CSV</button>{result.installments.map((item, index) => <details key={index}><summary>Parcela {index + 1}, vencimento {item.dueDate}: {money(item.total)}</summary>{item.lines.map((line) => <p key={line.from}>{line.from} a {line.to}: {line.rule.correction}, {line.rule.interest}; correção {money(line.correction)}, juros {money(line.interest)}</p>)}</details>)}<section className="minute-area"><h3>Texto para revisão</h3><button className="secondary-action" type="button" onClick={() => void copyMinute()}>{copied ? "Copiado" : "Copiar texto"}</button><div className="minute-text" style={{ whiteSpace: "pre-wrap" }} tabIndex={0}>{minute}</div></section><LegalAiAssistant nature={nature} result={{ coverageStart, coverageEnd: end, originalAmount: result.original, correctedPrincipal: result.principal, interestTotal: result.interest, chargesTotal: 0, total: result.total, policyLabel: "Datas exatas inclusivas; SELIC única de 01/01/2022 a 09/09/2025; desde 10/09/2025, IPCA e taxa legal simples: máximo de SELIC acumulada dividida pelo fator IPCA-15 anterior menos 1 e zero. Regimes anteriores dependem da natureza e constam no memorial.", roundingLabel: "Sem arredondamento intermediário; valores monetários exibidos em centavos." }} /></div>}
   </section>;
 }
