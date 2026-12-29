@@ -19,10 +19,13 @@ export function monthlyFactor(dataset: ParsedDataset, selection: SelectedSeries 
   let factor: number;
   if (selection.representation === "monthly-percent") factor = 1 + current / 100;
   else if (selection.representation === "monthly-factor") factor = current;
-  else if (selection.representation === "index-level") {
+  else if (selection.representation === "index-level" || selection.representation === "cumulative-percent") {
     const prior = dataset.records.find((item) => item.month === previousMonth(month))?.values[selection.column];
-    if (prior == null || !Number.isFinite(prior) || prior <= 0) throw new Error(`Falta o índice de base anterior a ${month} para ${label}.`);
-    factor = current / prior;
+    if (prior == null || !Number.isFinite(prior)) throw new Error(`Falta o índice de base anterior a ${month} para ${label}.`);
+    const currentBase = selection.representation === "cumulative-percent" ? 1 + current / 100 : current;
+    const priorBase = selection.representation === "cumulative-percent" ? 1 + prior / 100 : prior;
+    if (currentBase <= 0 || priorBase <= 0) throw new Error(`Índice acumulado inválido para ${label} em ${month}.`);
+    factor = currentBase / priorBase;
   } else throw new Error(`O formato da série ${label} não foi identificado.`);
   if (!Number.isFinite(factor) || factor <= 0) throw new Error(`Fator inválido para ${label} em ${month}.`);
   return factor;
