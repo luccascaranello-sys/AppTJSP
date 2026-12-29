@@ -35,6 +35,31 @@ export function groupPdfLines(items: PositionedText[]): PositionedText[][] {
   return lines.map((line) => line.sort((a, b) => a.x - b.x));
 }
 
+/** Separa tabelas empilhadas na mesma página e prefere a de maior cobertura. */
+function mostCompletePageTable(page: PdfPageText): { page: PdfPageText; ambiguous: boolean } {
+  const lines = groupPdfLines(page.items);
+  const groups: PositionedText[][][] = [];
+  let current: PositionedText[][] = [];
+  let hasData = false;
+  const header = (item: PositionedText) => /^(ipca e(?: ibge)?|ipca(?: ibge)?|ipca 15(?: ibge)?|selic|acumulado selic|selic acumulada|poupanca|tabela res cnj)$/.test(key(item.text));
+  for (const line of lines) {
+    if (hasData && line.some(header)) {
+      groups.push(current);
+      current = [];
+      hasData = false;
+    }
+    current.push(line);
+    if (line.some((item) => month(item.text))) hasData = true;
+  }
+  if (current.length) groups.push(current);
+  const candidates = groups.filter((group) => group.some((line) => line.some((item) => month(item.text))));
+  if (candidates.length < 2) return { page, ambiguous: false };
+  const coverage = (group: PositionedText[][]) => new Set(group.flatMap((line) => line.flatMap((item) => { const value = month(item.text); return value ? [value] : []; }))).size;
+  const scored = candidates.map((group) => ({ group, coverage: coverage(group) }));
+  const selected = scored.reduce((best, candidate) => candidate.coverage > best.coverage ? candidate : best);
+  return { page: { items: selected.group.flat() }, ambiguous: true };
+}
+
 /** Extrai colunas reconhecidas e sinaliza quando escolhe entre candidatas. */
 export function extractPdfTable(pages: PdfPageText[], fileName: string): ParsedDataset {
   if (!pages.some((page) => page.items.some((item) => item.text.trim()))) throw new Error("PDF sem texto selecionável. PDFs digitalizados não são aceitos.");
@@ -45,10 +70,12 @@ export function extractPdfTable(pages: PdfPageText[], fileName: string): ParsedD
   const warnings = new Set<string>();
   const seenColumns = new Set<string>();
   for (let page = 0; page < pages.length; page++) {
-    const lines = groupPdfLines(pages[page].items);
+    const selected = mostCompletePageTable(pages[page]);
+    if (selected.ambiguous) warnings.add(`Mais de uma tabela candidata foi encontrada na página ${page + 1}; foi escolhida a de maior cobertura. Confira a escolha na tabela original.`);
+    const lines = groupPdfLines(selected.page.items);
     const firstDataY = lines.find((line) => line.some((item) => month(item.text)))?.[0].y;
     if (firstDataY === undefined) continue;
-    const headerItems = pages[page].items.filter((item) => item.y > firstDataY);
+    const headerItems = selected.page.items.filter((item) => item.y > firstDataY);
     const otherCenters = headerItems.flatMap((item) => /^(tr|moeda)$/.test(key(item.text)) ? [item.x + item.width / 2] : []);
     const recognized = headerItems.flatMap((item) => {
       const label = key(item.text);
@@ -61,6 +88,19 @@ export function extractPdfTable(pages: PdfPageText[], fileName: string): ParsedD
       else if (/^poupanca$/.test(label)) name = "Poupança — taxa mensal (%)";
       return name ? [{ name, x: item.x + item.width / 2 }] : [];
     });
+    // Quando o cabeçalho da data é explícito, preserve também colunas com
+    // nomes desconhecidos para que o usuário possa identificá-las manualmente.
+    const dateHeader = lines.find((line) => line.some((item) => /^(competencia|mes|data|referencia)$/.test(key(item.text))) && line[0].y > firstDataY);
+    if (dateHeader) {
+      const dateItem = dateHeader.find((item) => /^(competencia|mes|data|referencia)$/.test(key(item.text)))!;
+      for (const item of dateHeader) {
+        const name = item.text.trim();
+        const x = item.x + item.width / 2;
+        if (item === dateItem || item.x <= dateItem.x || !key(name) || name.length > 100 || numeric(name) !== null || recognized.some((known) => Math.abs(known.x - x) < 2)) continue;
+        recognized.push({ name, x });
+        warnings.add("Há coluna de PDF sem identificação automática; confira e selecione-a manualmente quando necessário.");
+      }
+    }
     // Títulos do TJSP podem estar quebrados em linhas centralizadas. O índice
     // da tabela CNJ tem composição histórica: preservá-lo sem rotulá-lo como
     // uma série pura de IPCA-E evita seleção automática indevida para todo o período.

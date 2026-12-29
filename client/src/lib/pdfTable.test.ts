@@ -49,6 +49,18 @@ describe("leitura de tabela PDF", () => {
     expect(result.records[0].values["SELIC — variação mensal (%)"]).toBe(0.7);
     expect(result.warnings.join(" ")).toMatch(/mais de uma coluna/i);
   });
+  it("escolhe a tabela vertical de maior cobertura e avisa sobre a ambiguidade", () => {
+    const result = extractPdfTable([{ items: [
+      { text: "SELIC", x: 100, y: 200, width: 20 },
+      { text: "jan/22", x: 10, y: 190, width: 20 }, { text: "0,50", x: 100, y: 190, width: 20 },
+      { text: "SELIC", x: 100, y: 150, width: 20 },
+      { text: "jan/22", x: 10, y: 140, width: 20 }, { text: "0,70", x: 100, y: 140, width: 20 },
+      { text: "fev/22", x: 10, y: 130, width: 20 }, { text: "0,80", x: 100, y: 130, width: 20 },
+    ] }], "synthetic.pdf");
+    expect(result.records.map((row) => row.month)).toEqual(["2022-01", "2022-02"]);
+    expect(result.records[0].values["SELIC — variação mensal (%)"]).toBe(0.7);
+    expect(result.warnings.join(" ")).toMatch(/mais de uma tabela candidata/i);
+  });
   it("preserva SELIC acumulada como coluna separada", () => {
     const result = extractPdfTable([{ items: [
       { text: "SELIC", x: 100, y: 200, width: 20 }, { text: "Acumulado Selic", x: 200, y: 200, width: 20 },
@@ -60,6 +72,16 @@ describe("leitura de tabela PDF", () => {
   it("reconhece competências numéricas em PDFs", () => {
     const result = extractPdfTable([{ items: [{ text: "SELIC", x: 100, y: 200, width: 20 }, { text: "01/2022", x: 10, y: 100, width: 20 }, { text: "0,70", x: 100, y: 100, width: 20 }] }], "synthetic.pdf");
     expect(result.records[0].month).toBe("2022-01");
+  });
+  it("preserva coluna desconhecida para identificação manual", () => {
+    const result = extractPdfTable([{ items: [
+      { text: "Competência", x: 10, y: 200, width: 50 }, { text: "Série A", x: 100, y: 200, width: 30 },
+      { text: "01/2022", x: 10, y: 100, width: 20 }, { text: "0,70", x: 100, y: 100, width: 30 },
+    ] }], "synthetic.pdf");
+    expect(result.columns).toContain("Série A");
+    expect(result.records[0].values["Série A"]).toBe(0.7);
+    expect(identifySeries(result, "selic").column).toBeNull();
+    expect(result.warnings.join(" ")).toMatch(/selecione-a manualmente/i);
   });
   it("preserva índice CNJ com cabeçalho dividido e não presume sua composição histórica", () => {
     const result = extractPdfTable([{ items: [
