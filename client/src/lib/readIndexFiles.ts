@@ -62,7 +62,7 @@ export async function readIndexFiles(files: File[]): Promise<ImportedTables> {
     else if (/\.pdf$/i.test(file.name)) {
       const pages = await readPdfPages(file);
       const hasDailyDates = pages.some((page) => page.items.some((item) => /^(?:\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})$/.test(item.text.trim())));
-      const hasMonthlyDates = pages.some((page) => page.items.some((item) => /^(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[/-]\d{2,4}$/i.test(item.text.trim())));
+      const hasMonthlyDates = pages.some((page) => page.items.some((item) => /^(?:(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[/-]\d{2,4}|\d{4}[-/](?:0?[1-9]|1[0-2])|(?:0?[1-9]|1[0-2])[-/]\d{4})$/i.test(item.text.trim())));
       const hasDailyHeader = pages.some((page) => page.items.some((item) => /diári[oa]|diari[oa]/i.test(item.text)));
       if (hasDailyDates && hasMonthlyDates && hasDailyHeader) throw new Error("O PDF mistura tabelas mensais e diárias; separe-as em arquivos para evitar perda de dados.");
       if (hasDailyDates && (hasDailyHeader || !hasMonthlyDates)) mergeDaily(extractDailyPdf(pages), file.name);

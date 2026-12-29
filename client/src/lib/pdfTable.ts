@@ -7,6 +7,8 @@ const key = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").to
 const names: Record<string, string> = { jan: "01", fev: "02", mar: "03", abr: "04", mai: "05", jun: "06", jul: "07", ago: "08", set: "09", out: "10", nov: "11", dez: "12" };
 
 function month(text: string): string | null {
+  const numericMonth = /^(?:(\d{4})[-/](0?[1-9]|1[0-2])|(0?[1-9]|1[0-2])[-/](\d{4}))$/.exec(text.trim());
+  if (numericMonth) return numericMonth[1] ? `${numericMonth[1]}-${numericMonth[2].padStart(2, "0")}` : `${numericMonth[4]}-${numericMonth[3].padStart(2, "0")}`;
   const match = key(text).match(/^(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez) (\d{2}|\d{4})$/);
   if (!match) return null;
   const n = Number(match[2]);
@@ -30,7 +32,7 @@ function group(items: PositionedText[]): PositionedText[][] {
   return lines.map((line) => line.sort((a, b) => a.x - b.x));
 }
 
-/** Extrai valores somente de colunas cujos cabeçalhos sejam reconhecidos sem ambiguidade. */
+/** Extrai colunas reconhecidas e sinaliza quando escolhe entre candidatas. */
 export function extractPdfTable(pages: PdfPageText[], fileName: string): ParsedDataset {
   if (!pages.some((page) => page.items.some((item) => item.text.trim()))) throw new Error("PDF sem texto selecionável. PDFs digitalizados não são aceitos.");
   const allRecords = new Map<string, MonthlyRecord>();
@@ -38,6 +40,7 @@ export function extractPdfTable(pages: PdfPageText[], fileName: string): ParsedD
   let guards: number[] = [];
   let headerPage = 0;
   const warnings = new Set<string>();
+  const seenColumns = new Set<string>();
   for (let page = 0; page < pages.length; page++) {
     const lines = group(pages[page].items);
     const firstDataY = lines.find((line) => line.some((item) => month(item.text)))?.[0].y;
@@ -51,14 +54,20 @@ export function extractPdfTable(pages: PdfPageText[], fileName: string): ParsedD
       else if (/^ipca( ibge)?$/.test(label)) name = "IPCA — variação mensal (%)";
       else if (/^ipca 15( ibge)?$/.test(label)) name = "IPCA-15 — variação mensal (%)";
       else if (label === "selic") name = "SELIC — variação mensal (%)";
+      else if (label === "acumulado selic" || label === "selic acumulada") name = "SELIC acumulada (%)";
       else if (/^poupanca$/.test(label)) name = "Poupança — taxa mensal (%)";
       return name ? [{ name, x: item.x + item.width / 2 }] : [];
     });
     if (recognized.length) {
-      const duplicated = recognized.some((item, index) => recognized.some((other, j) => j !== index && other.name === item.name));
-      if (duplicated) throw new Error("Cabeçalhos repetidos no PDF tornam a identificação das colunas ambígua. Envie uma tabela legível em Markdown.");
-      columns = recognized.sort((a, b) => a.x - b.x);
-      guards = otherCenters;
+      const centers = [...recognized.map((item) => item.x), ...otherCenters];
+      const score = (x: number) => lines.filter((line) => line.some((item) => month(item.text)) && line.some((item) => numeric(item.text) !== null && Math.abs(item.x + item.width / 2 - x) < 20 && centers.every((other) => Math.abs(other - x) < 1 || Math.abs(item.x + item.width / 2 - x) < Math.abs(item.x + item.width / 2 - other)))).length;
+      columns = [...new Set(recognized.map((item) => item.name))].map((name) => {
+        const candidates = recognized.filter((item) => item.name === name).sort((a, b) => score(b.x) - score(a.x) || a.x - b.x);
+        if (candidates.length > 1) warnings.add(`Mais de uma coluna ${name} foi encontrada na página ${page + 1}; foi escolhida a que contém mais valores. Confira a escolha na tabela original.`);
+        return candidates[0];
+      }).sort((a, b) => a.x - b.x);
+      guards = [...otherCenters, ...recognized.filter((item) => !columns.includes(item)).map((item) => item.x)];
+      for (const col of columns) seenColumns.add(col.name);
       headerPage = page + 1;
     }
     if (!columns.length) continue;
@@ -72,18 +81,22 @@ export function extractPdfTable(pages: PdfPageText[], fileName: string): ParsedD
         const centers = [...columns.map((column) => column.x), ...guards].filter((x) => Math.abs(x - col.x) > 1).sort((a, b) => a - b);
         const previous = centers.filter((x) => x < col.x).at(-1);
         const next = centers.find((x) => x > col.x);
-        const left = previous === undefined ? col.x - 25 : (previous + col.x) / 2;
-        const right = next === undefined ? col.x + 25 : (next + col.x) / 2;
+        const left = previous === undefined ? col.x - 25 : Math.max(col.x - 25, (previous + col.x) / 2);
+        const right = next === undefined ? col.x + 25 : Math.min(col.x + 25, (next + col.x) / 2);
         const items = line.filter((item) => item !== dateCell && item.x + item.width / 2 >= left && item.x + item.width / 2 < right && numeric(item.text) !== null);
         if (items.length > 1) throw new Error(`A coluna ${col.name} está ambígua em ${competence}; a leitura foi interrompida.`);
         values[col.name] = items.length ? numeric(items[0].text) : null;
       }
       const prior = allRecords.get(competence);
-      if (prior && JSON.stringify(prior.values) !== JSON.stringify(values)) throw new Error(`Dados conflitantes para ${competence} no PDF.`);
-      allRecords.set(competence, { month: competence, values, rowNumber: page + 1 });
+      if (prior) {
+        for (const [column, value] of Object.entries(values)) {
+          if (value !== null && prior.values[column] != null && prior.values[column] !== value) throw new Error(`Dados conflitantes para ${column} em ${competence} no PDF.`);
+          if (value !== null) prior.values[column] = value;
+        }
+      } else allRecords.set(competence, { month: competence, values, rowNumber: page + 1 });
     }
   }
   if (!allRecords.size) throw new Error("Nenhuma tabela mensal identificável foi encontrada no PDF com texto selecionável.");
   warnings.add("Confira os cabeçalhos, a cobertura e os valores extraídos com a tabela enviada.");
-  return { fileName, sheetName: "Tabela de PDF", headerRow: headerPage, dateColumn: 0, columns: ["Competência", ...columns.map((item) => item.name)], records: [...allRecords.values()].sort((a, b) => a.month.localeCompare(b.month)), warnings: [...warnings], pageCount: pages.length };
+  return { fileName, sheetName: "Tabela de PDF", headerRow: headerPage, dateColumn: 0, columns: ["Competência", ...seenColumns], records: [...allRecords.values()].sort((a, b) => a.month.localeCompare(b.month)), warnings: [...warnings], pageCount: pages.length };
 }

@@ -30,4 +30,25 @@ describe("leitura de tabela PDF", () => {
     ] }], "synthetic.pdf");
     expect(result.records[0].values["SELIC — variação mensal (%)"]).toBeNull();
   });
+  it("escolhe a coluna candidata mais preenchida e avisa", () => {
+    const result = extractPdfTable([{ items: [
+      { text: "SELIC", x: 100, y: 200, width: 20 }, { text: "SELIC", x: 200, y: 200, width: 20 },
+      { text: "jan/22", x: 10, y: 100, width: 20 }, { text: "0,50", x: 100, y: 100, width: 20 }, { text: "0,70", x: 200, y: 100, width: 20 },
+      { text: "fev/22", x: 10, y: 80, width: 20 }, { text: "0,80", x: 200, y: 80, width: 20 },
+    ] }], "synthetic.pdf");
+    expect(result.records[0].values["SELIC — variação mensal (%)"]).toBe(0.7);
+    expect(result.warnings.join(" ")).toMatch(/mais de uma coluna/i);
+  });
+  it("preserva SELIC acumulada como coluna separada", () => {
+    const result = extractPdfTable([{ items: [
+      { text: "SELIC", x: 100, y: 200, width: 20 }, { text: "Acumulado Selic", x: 200, y: 200, width: 20 },
+      { text: "jan/22", x: 10, y: 100, width: 20 }, { text: "0,70", x: 100, y: 100, width: 20 }, { text: "0,70", x: 200, y: 100, width: 20 },
+    ] }], "synthetic.pdf");
+    expect(result.columns).toContain("SELIC acumulada (%)");
+    expect(result.records[0].values["SELIC acumulada (%)"]).toBe(0.7);
+  });
+  it("reconhece competências numéricas em PDFs", () => {
+    const result = extractPdfTable([{ items: [{ text: "SELIC", x: 100, y: 200, width: 20 }, { text: "01/2022", x: 10, y: 100, width: 20 }, { text: "0,70", x: 100, y: 100, width: 20 }] }], "synthetic.pdf");
+    expect(result.records[0].month).toBe("2022-01");
+  });
 });
