@@ -1,6 +1,6 @@
 import { calculateExactInstallment, type ExactInstallment, type ExactResult } from "./exactCalculation";
 import type { ExactNature } from "./exactDateRules";
-import type { SelectedSeriesMap } from "./monthlySeries";
+import { createMonthlyLookup, type SelectedSeriesMap } from "./monthlySeries";
 import type { ParsedDataset } from "./types";
 import type { ExpropriationCase } from "./expropriation";
 import type { DailySeriesMap } from "./dailySeries";
@@ -30,7 +30,8 @@ export function calculateInstallments(input: { nature: ExactNature; installments
   if (!input.installments.length) throw new Error("Informe ao menos uma parcela.");
   const sum = input.installments.reduce((total, item) => total + item.amount, 0);
   if (!Number.isFinite(sum) || sum <= 0 || input.installments.some((item) => !Number.isFinite(item.amount) || item.amount <= 0)) throw new Error("Informe valor positivo para cada parcela.");
-  const installments = input.installments.map((installment) => calculateExactInstallment({ ...input, installment, compensationShare: installment.amount / sum }));
+  const monthlyLookup = createMonthlyLookup(input.dataset);
+  const installments = input.installments.map((installment) => calculateExactInstallment({ ...input, installment, monthlyLookup, compensationShare: installment.amount / sum }));
   const original = installments.reduce((sum, value) => sum + value.original, 0);
   const principal = installments.reduce((sum, value) => sum + value.principal, 0);
   const interest = installments.reduce((sum, value) => sum + value.interest, 0);

@@ -1,5 +1,5 @@
 import type { ParsedDataset } from "./types";
-import { monthlyFactor } from "./monthlySeries";
+import { createMonthlyLookup, monthlyFactor } from "./monthlySeries";
 
 export type SeriesPurpose = "ipca-e" | "ipca" | "ipca-15" | "selic" | "poupanca";
 export type SeriesRepresentation = "monthly-percent" | "monthly-factor" | "index-level" | "cumulative-percent";
@@ -25,11 +25,12 @@ export function identifySeries(dataset: ParsedDataset, purpose: SeriesPurpose, m
     if (purpose === "selic") return /\bselic\b/.test(key);
     return /\bpoupanca\b/.test(key);
   });
+  const lookup = months.length && candidates.length ? createMonthlyLookup(dataset) : undefined;
   let column = candidates.length === 1 ? candidates[0] : null;
   if (column && months.length) {
     const representation = representationOf(column);
     if (representation) {
-      try { for (const month of months) monthlyFactor(dataset, { column, representation }, month, purpose); }
+      try { for (const month of months) monthlyFactor(dataset, { column, representation }, month, purpose, lookup); }
       catch { column = null; }
     }
   }
@@ -37,7 +38,7 @@ export function identifySeries(dataset: ParsedDataset, purpose: SeriesPurpose, m
     const usable = candidates.flatMap((name) => {
       const representation = representationOf(name);
       if (!representation) return [];
-      try { return [{ name, representation, factors: months.map((month) => monthlyFactor(dataset, { column: name, representation }, month, purpose)) }]; }
+      try { return [{ name, representation, factors: months.map((month) => monthlyFactor(dataset, { column: name, representation }, month, purpose, lookup)) }]; }
       catch { return []; }
     });
     if (usable.length === 1) column = usable[0].name;

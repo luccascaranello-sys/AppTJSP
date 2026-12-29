@@ -1,6 +1,6 @@
 import { legalRate, prorateMonthlyFactor, prorateSimpleMonthlyRate } from "./dailyMath";
 import { rulesOnDate, type ExactNature, type ExactRule } from "./exactDateRules";
-import { monthlyFactor, priorMonth, type SelectedSeriesMap } from "./monthlySeries";
+import { createMonthlyLookup, monthlyFactor, priorMonth, type MonthlyLookup, type SelectedSeriesMap } from "./monthlySeries";
 import type { ParsedDataset } from "./types";
 import { validateExpropriation, type ExpropriationCase } from "./expropriation";
 import { dailyIntervalFactor, type DailySeriesMap } from "./dailySeries";
@@ -22,8 +22,9 @@ const previousDay = (date: Date) => new Date(date.getTime() - 86_400_000);
 const sameRule = (a: ExactRule, b: ExactRule) => a.correction === b.correction && a.interest === b.interest;
 
 /** Cálculo de uma parcela. Limites de período são inclusivos. */
-export function calculateExactInstallment(input: { nature: ExactNature; installment: ExactInstallment; endDate: string; dataset: ParsedDataset; series: SelectedSeriesMap; dailySeries?: DailySeriesMap; expropriation?: ExpropriationCase; compensationShare?: number }): ExactResult {
+export function calculateExactInstallment(input: { nature: ExactNature; installment: ExactInstallment; endDate: string; dataset: ParsedDataset; series: SelectedSeriesMap; monthlyLookup?: MonthlyLookup; dailySeries?: DailySeriesMap; expropriation?: ExpropriationCase; compensationShare?: number }): ExactResult {
   const { nature, installment, dataset, series } = input;
+  const lookup = input.monthlyLookup ?? createMonthlyLookup(dataset);
   const end = validDate(input.endDate);
   let cursor = validDate(installment.dueDate);
   if (end < cursor) throw new Error("O vencimento precisa ser anterior ou igual ao termo final.");
@@ -47,7 +48,7 @@ export function calculateExactInstallment(input: { nature: ExactNature; installm
     const days = (after.getTime() - cursor.getTime()) / 86_400_000;
     const through = dateKey(previousDay(after));
     const dailyFactor = dailyIntervalFactor(input.dailySeries ?? {}, rule.correction, from, through);
-    const factor = dailyFactor ?? prorateMonthlyFactor(monthlyFactor(dataset, series[rule.correction], month, rule.correction), days, daysInMonth);
+    const factor = dailyFactor ?? prorateMonthlyFactor(monthlyFactor(dataset, series[rule.correction], month, rule.correction, lookup), days, daysInMonth);
     const before = principal;
     principal *= factor;
     compensationBase *= factor;
@@ -57,13 +58,13 @@ export function calculateExactInstallment(input: { nature: ExactNature; installm
     else if (rule.interest === "1-percent-month") monthlyRate = 0.01;
     else if (rule.interest === "poupanca") {
       if (!series.poupanca && !input.dailySeries?.poupanca) throw new Error(`A tabela fonte TJSP da poupança é necessária para ${month}.`);
-      if (!input.dailySeries?.poupanca) monthlyRate = monthlyFactor(dataset, series.poupanca, month, "poupança") - 1;
+      if (!input.dailySeries?.poupanca) monthlyRate = monthlyFactor(dataset, series.poupanca, month, "poupança", lookup) - 1;
     } else if (rule.interest === "taxa-legal") {
       const previous = priorMonth(month);
       const [previousYear, previousMonth] = previous.split("-").map(Number);
       const priorLast = new Date(Date.UTC(previousYear, previousMonth, 0)).getUTCDate();
-      const selic = dailyIntervalFactor(input.dailySeries ?? {}, "selic", `${month}-01`, `${month}-${String(daysInMonth).padStart(2, "0")}`) ?? monthlyFactor(dataset, series.selic, month, "SELIC");
-      const ipca15 = dailyIntervalFactor(input.dailySeries ?? {}, "ipca-15", `${previous}-01`, `${previous}-${String(priorLast).padStart(2, "0")}`) ?? monthlyFactor(dataset, series["ipca-15"], previous, "IPCA-15 anterior");
+      const selic = dailyIntervalFactor(input.dailySeries ?? {}, "selic", `${month}-01`, `${month}-${String(daysInMonth).padStart(2, "0")}`) ?? monthlyFactor(dataset, series.selic, month, "SELIC", lookup);
+      const ipca15 = dailyIntervalFactor(input.dailySeries ?? {}, "ipca-15", `${previous}-01`, `${previous}-${String(priorLast).padStart(2, "0")}`) ?? monthlyFactor(dataset, series["ipca-15"], previous, "IPCA-15 anterior", lookup);
       monthlyRate = legalRate(selic, ipca15);
     }
     const annualDays = (Date.UTC(cursor.getUTCFullYear() + 1, 0, 1) - Date.UTC(cursor.getUTCFullYear(), 0, 1)) / 86_400_000;
