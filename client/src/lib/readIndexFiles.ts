@@ -1,4 +1,5 @@
-import { createTjspMarkdownReadBudget, mergeTjspMarkdownDatasets, readTjspMarkdown } from "./tjspMarkdown";
+import { createTjspMarkdownReadBudget, mergeTjspMarkdownDatasets } from "./tjspMarkdown";
+import { readIndexMarkdown } from "./markdownAdapter";
 import { extractPdfTable, type PdfPageText } from "./pdfTable";
 import type { ParsedDataset } from "./types";
 
@@ -31,7 +32,7 @@ export async function readIndexFiles(files: File[]): Promise<ParsedDataset> {
   const budget = createTjspMarkdownReadBudget();
   const parsed: ParsedDataset[] = [];
   for (const file of files) {
-    if (/\.md$/i.test(file.name)) parsed.push(await readTjspMarkdown(file, { budget }));
+    if (/\.md$/i.test(file.name)) parsed.push(await readIndexMarkdown(file, budget));
     else if (/\.pdf$/i.test(file.name)) parsed.push(await readPdf(file));
     else throw new Error(`Formato não aceito: ${file.name}. Use Markdown ou PDF com texto selecionável.`);
   }

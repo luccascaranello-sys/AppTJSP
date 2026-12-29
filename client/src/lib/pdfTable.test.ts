@@ -19,4 +19,15 @@ describe("leitura de tabela PDF", () => {
   it("recusa documento sem camada de texto", () => {
     expect(() => extractPdfTable([{ items: [] }], "scan.pdf")).toThrow(/sem texto selecionável/i);
   });
+  it("não confunde a coluna TR intermediária com SELIC ausente", () => {
+    const result = extractPdfTable([{ items: [
+      { text: "IPCA-e", x: 100, y: 200, width: 20 },
+      { text: "TR", x: 150, y: 200, width: 20 },
+      { text: "SELIC", x: 200, y: 200, width: 20 },
+      { text: "Moeda", x: 250, y: 200, width: 20 },
+      { text: "jan/22", x: 10, y: 100, width: 20 },
+      { text: "0,70", x: 150, y: 100, width: 20 },
+    ] }], "synthetic.pdf");
+    expect(result.records[0].values["SELIC — variação mensal (%)"]).toBeNull();
+  });
 });

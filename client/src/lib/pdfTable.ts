@@ -35,6 +35,7 @@ export function extractPdfTable(pages: PdfPageText[], fileName: string): ParsedD
   if (!pages.some((page) => page.items.some((item) => item.text.trim()))) throw new Error("PDF sem texto selecionável. PDFs digitalizados não são aceitos.");
   const allRecords = new Map<string, MonthlyRecord>();
   let columns: Array<{ name: string; x: number }> = [];
+  let guards: number[] = [];
   let headerPage = 0;
   const warnings = new Set<string>();
   for (let page = 0; page < pages.length; page++) {
@@ -42,6 +43,7 @@ export function extractPdfTable(pages: PdfPageText[], fileName: string): ParsedD
     const firstDataY = lines.find((line) => line.some((item) => month(item.text)))?.[0].y;
     if (firstDataY === undefined) continue;
     const headerItems = pages[page].items.filter((item) => item.y > firstDataY);
+    const otherCenters = headerItems.flatMap((item) => /^(tr|moeda)$/.test(key(item.text)) ? [item.x + item.width / 2] : []);
     const recognized = headerItems.flatMap((item) => {
       const label = key(item.text);
       let name = "";
@@ -56,6 +58,7 @@ export function extractPdfTable(pages: PdfPageText[], fileName: string): ParsedD
       const duplicated = recognized.some((item, index) => recognized.some((other, j) => j !== index && other.name === item.name));
       if (duplicated) throw new Error("Cabeçalhos repetidos no PDF tornam a identificação das colunas ambígua. Envie uma tabela legível em Markdown.");
       columns = recognized.sort((a, b) => a.x - b.x);
+      guards = otherCenters;
       headerPage = page + 1;
     }
     if (!columns.length) continue;
@@ -66,8 +69,11 @@ export function extractPdfTable(pages: PdfPageText[], fileName: string): ParsedD
       const values: Record<string, number | null> = {};
       for (let index = 0; index < columns.length; index++) {
         const col = columns[index];
-        const left = index ? (columns[index - 1].x + col.x) / 2 : col.x - 42;
-        const right = index + 1 < columns.length ? (col.x + columns[index + 1].x) / 2 : col.x + 42;
+        const centers = [...columns.map((column) => column.x), ...guards].filter((x) => Math.abs(x - col.x) > 1).sort((a, b) => a - b);
+        const previous = centers.filter((x) => x < col.x).at(-1);
+        const next = centers.find((x) => x > col.x);
+        const left = previous === undefined ? col.x - 25 : (previous + col.x) / 2;
+        const right = next === undefined ? col.x + 25 : (next + col.x) / 2;
         const items = line.filter((item) => item !== dateCell && item.x + item.width / 2 >= left && item.x + item.width / 2 < right && numeric(item.text) !== null);
         if (items.length > 1) throw new Error(`A coluna ${col.name} está ambígua em ${competence}; a leitura foi interrompida.`);
         values[col.name] = items.length ? numeric(items[0].text) : null;
