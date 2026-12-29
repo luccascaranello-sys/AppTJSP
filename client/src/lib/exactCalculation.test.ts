@@ -24,4 +24,11 @@ describe("cálculo por datas exatas", () => {
     expect(() => calculateExactInstallment({ nature: "previdenciaria", installment: { amount: 100, dueDate: "2021-12-01" }, endDate: "2021-12-31", dataset, series })).toThrow(/poupança/);
     expect(() => calculateExactInstallment({ nature: "desapropriacao", installment: { amount: 100, dueDate: "2021-12-01" }, endDate: "2021-12-31", dataset, series })).toThrow(/desapropriação/);
   });
+  it("separa juros compensatórios na data de imissão e os encerra na SELIC única", () => {
+    const result = calculateExactInstallment({ nature: "desapropriacao", installment: { amount: 1000, dueDate: "2021-12-01" }, endDate: "2022-01-01", dataset, series, expropriation: { kind: "common", possessionDate: "2021-12-15", titleDate: "2021-12-01", endDate: "2022-01-01", offer: 400, award: 1000, annualRatePercent: 6, lostProfitsProven: true, socialFunctionExclusion: false } });
+    expect(result.lines.map((line) => [line.from, line.to])).toEqual([["2021-12-01", "2021-12-14"], ["2021-12-15", "2021-12-31"], ["2022-01-01", "2022-01-01"]]);
+    expect(result.lines[0].interest).toBe(0);
+    expect(result.lines[1].interest).toBeCloseTo(600 * 0.06 * 17 / 365, 10);
+    expect(result.lines[2].interest).toBe(0);
+  });
 });

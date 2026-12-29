@@ -2,6 +2,7 @@ import { legalRate, prorateMonthlyFactor, prorateSimpleMonthlyRate } from "./dai
 import { rulesOnDate, type ExactNature, type ExactRule } from "./exactDateRules";
 import { monthlyFactor, priorMonth, type SelectedSeriesMap } from "./monthlySeries";
 import type { ParsedDataset } from "./types";
+import { validateExpropriation, type ExpropriationCase } from "./expropriation";
 
 export interface ExactInstallment { dueDate: string; amount: number }
 export interface ExactLine { from: string; to: string; rule: ExactRule; factor: number; interestRate: number; correction: number; interest: number; principal: number }
@@ -20,13 +21,18 @@ const previousDay = (date: Date) => new Date(date.getTime() - 86_400_000);
 const sameRule = (a: ExactRule, b: ExactRule) => a.correction === b.correction && a.interest === b.interest;
 
 /** Cálculo de uma parcela. Limites de período são inclusivos. */
-export function calculateExactInstallment(input: { nature: ExactNature; installment: ExactInstallment; endDate: string; dataset: ParsedDataset; series: SelectedSeriesMap }): ExactResult {
+export function calculateExactInstallment(input: { nature: ExactNature; installment: ExactInstallment; endDate: string; dataset: ParsedDataset; series: SelectedSeriesMap; expropriation?: ExpropriationCase; compensationShare?: number }): ExactResult {
   const { nature, installment, dataset, series } = input;
   const end = validDate(input.endDate);
   let cursor = validDate(installment.dueDate);
   if (end < cursor) throw new Error("O vencimento precisa ser anterior ou igual ao termo final.");
   if (!Number.isFinite(installment.amount) || installment.amount <= 0 || installment.amount > 10_000_000_000) throw new Error("Informe valor positivo dentro do limite técnico de R$ 10 bilhões.");
-  if (nature === "desapropriacao") throw new Error("O fluxo de desapropriação precisa dos dados de juros compensatórios; cálculo bloqueado até sua integração.");
+  if (nature === "desapropriacao" && !input.expropriation) throw new Error("Informe os dados da desapropriação para calcular os juros compensatórios.");
+  const compensation = nature === "desapropriacao" && input.expropriation ? validateExpropriation(input.expropriation) : null;
+  if (compensation && dateKey(compensation.end) !== input.endDate) throw new Error("O termo final da desapropriação diverge do termo final do cálculo.");
+  const share = input.compensationShare ?? 1;
+  if (!Number.isFinite(share) || share <= 0 || share > 1) throw new Error("Rateio inválido da base compensatória.");
+  let compensationBase = compensation ? compensation.base * share : 0;
   let principal = installment.amount;
   let interest = 0;
   const lines: ExactLine[] = [];
@@ -36,12 +42,13 @@ export function calculateExactInstallment(input: { nature: ExactNature; installm
     const month = from.slice(0, 7);
     const daysInMonth = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 0)).getUTCDate();
     let after = nextDay(cursor);
-    while (after <= end && dateKey(after).slice(0, 7) === month && sameRule(rule, rulesOnDate(nature, dateKey(after)))) after = nextDay(after);
+    while (after <= end && dateKey(after).slice(0, 7) === month && sameRule(rule, rulesOnDate(nature, dateKey(after))) && !(compensation && cursor < compensation.start && after >= compensation.start)) after = nextDay(after);
     const days = (after.getTime() - cursor.getTime()) / 86_400_000;
     const fullFactor = monthlyFactor(dataset, series[rule.correction], month, rule.correction);
     const factor = prorateMonthlyFactor(fullFactor, days, daysInMonth);
     const before = principal;
     principal *= factor;
+    compensationBase *= factor;
     const correction = principal - before;
     let monthlyRate = 0;
     if (rule.interest === "0.5-percent-month") monthlyRate = 0.005;
@@ -52,8 +59,11 @@ export function calculateExactInstallment(input: { nature: ExactNature; installm
     } else if (rule.interest === "taxa-legal") {
       monthlyRate = legalRate(monthlyFactor(dataset, series.selic, month, "SELIC"), monthlyFactor(dataset, series["ipca-15"], priorMonth(month), "IPCA-15 anterior"));
     }
-    const interestRate = prorateSimpleMonthlyRate(monthlyRate, days, daysInMonth);
-    const lineInterest = principal * interestRate;
+    const annualDays = (Date.UTC(cursor.getUTCFullYear() + 1, 0, 1) - Date.UTC(cursor.getUTCFullYear(), 0, 1)) / 86_400_000;
+    const interestRate = rule.interest === "compensatorios" && compensation && compensation.applicable && cursor >= compensation.start
+      ? compensation.rate * days / annualDays
+      : prorateSimpleMonthlyRate(monthlyRate, days, daysInMonth);
+    const lineInterest = rule.interest === "compensatorios" ? compensationBase * interestRate : principal * interestRate;
     interest += lineInterest;
     if (![principal, interest, principal + interest].every((value) => Number.isFinite(value) && Math.abs(value) <= 10_000_000_000)) throw new Error("Resultado excede o limite técnico de precisão.");
     lines.push({ from, to: dateKey(previousDay(after)), rule, factor, interestRate, correction, interest: lineInterest, principal });

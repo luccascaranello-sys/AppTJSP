@@ -52,7 +52,7 @@ export function ExactWorkbench() {
     try {
       if (!nature || !dataset) throw new Error("Escolha a natureza e envie a tabela de índices.");
       if (phase !== "pre") throw new Error("O cálculo só está disponível antes da expedição do requisitório.");
-      if (nature === "desapropriacao") parseExpropriationDraft(expropriation, end);
+      const expropriationCase = nature === "desapropriacao" ? parseExpropriationDraft(expropriation, end) : undefined;
       const needed = requiredSeries(nature, start, end);
       const series: SelectedSeriesMap = {};
       for (const purpose of needed) {
@@ -64,7 +64,7 @@ export function ExactWorkbench() {
         : mode === "allocated" ? allocateToDates(parseBrazilianAmount(amount), entries.map((item) => item.date))
           : entries.map((item) => ({ dueDate: item.date, amount: parseBrazilianAmount(item.amount) }));
       if (values.some((item) => item.dueDate < start || item.dueDate > end)) throw new Error("Cada vencimento deve estar dentro do período informado.");
-      setResult(calculateInstallments({ nature, endDate: end, installments: values, dataset, series }));
+      setResult(calculateInstallments({ nature, endDate: end, installments: values, dataset, series, expropriation: expropriationCase }));
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível calcular."); }
   };
   const download = () => {

@@ -12,7 +12,7 @@ export interface ExpropriationCase {
 
 export interface CompensationLine { year: number; from: string; to: string; days: number; daysInYear: number; interest: number }
 
-function dateValue(input: string): Date {
+export function expropriationDate(input: string): Date {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input);
   if (!match) throw new Error("Informe todas as datas da desapropriação.");
   const [year, month, day] = match.slice(1).map(Number);
@@ -22,17 +22,22 @@ function dateValue(input: string): Date {
 }
 
 /** Calcula juros simples sobre a diferença declarada, por dias reais de cada ano. */
-export function compensatoryInterest(input: ExpropriationCase): { base: number; total: number; lines: CompensationLine[] } {
-  const possession = dateValue(input.possessionDate);
-  const title = dateValue(input.titleDate);
-  const end = dateValue(input.endDate);
+export function validateExpropriation(input: ExpropriationCase): { base: number; start: Date; end: Date; applicable: boolean; rate: number } {
+  if (input.kind !== "common" && input.kind !== "agrarian") throw new Error("Selecione a modalidade da desapropriação.");
+  const possession = expropriationDate(input.possessionDate);
+  const title = expropriationDate(input.titleDate);
+  const end = expropriationDate(input.endDate);
   if (!Number.isFinite(input.offer) || input.offer < 0 || !Number.isFinite(input.award) || input.award <= input.offer) throw new Error("Informe a oferta e um valor fixado maior que a oferta.");
   if (!Number.isFinite(input.annualRatePercent) || input.annualRatePercent < 0 || (input.kind === "common" && input.annualRatePercent > 6) || (input.kind === "agrarian" && input.annualRatePercent > 100)) throw new Error("Informe uma taxa compensatória válida; na desapropriação comum o limite é 6% ao ano.");
   if (typeof input.lostProfitsProven !== "boolean" || typeof input.socialFunctionExclusion !== "boolean") throw new Error("Informe as condições de incidência dos juros compensatórios.");
   const start = possession > title ? possession : title;
-  if (end < start) throw new Error("O termo final é anterior ao início dos juros compensatórios.");
   const base = input.award - input.offer;
-  if (!input.lostProfitsProven || input.socialFunctionExclusion) return { base, total: 0, lines: [] };
+  return { base, start, end, applicable: input.lostProfitsProven && !input.socialFunctionExclusion, rate: input.annualRatePercent / 100 };
+}
+
+export function compensatoryInterest(input: ExpropriationCase): { base: number; total: number; lines: CompensationLine[] } {
+  const { base, start, end, applicable, rate } = validateExpropriation(input);
+  if (!applicable || end < start) return { base, total: 0, lines: [] };
   const lines: CompensationLine[] = [];
   let cursor = start;
   const dayMs = 86_400_000;
@@ -43,7 +48,7 @@ export function compensatoryInterest(input: ExpropriationCase): { base: number; 
     const after = afterEnd < afterYear ? afterEnd : afterYear;
     const days = (after.getTime() - cursor.getTime()) / dayMs;
     const daysInYear = (afterYear.getTime() - Date.UTC(year, 0, 1)) / dayMs;
-    lines.push({ year, from: cursor.toISOString().slice(0, 10), to: new Date(after.getTime() - dayMs).toISOString().slice(0, 10), days, daysInYear, interest: base * (input.annualRatePercent / 100) * days / daysInYear });
+    lines.push({ year, from: cursor.toISOString().slice(0, 10), to: new Date(after.getTime() - dayMs).toISOString().slice(0, 10), days, daysInYear, interest: base * rate * days / daysInYear });
     cursor = after;
   }
   return { base, total: lines.reduce((sum, line) => sum + line.interest, 0), lines };
