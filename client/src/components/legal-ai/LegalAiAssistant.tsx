@@ -7,7 +7,7 @@ type Citation = { page: number; title: string; source: string };
 type Generation = { text: string; citations: Citation[]; model: string; disclaimer: string };
 type WorkerMessage = { id: number; type: string; value: unknown };
 
-export function LegalAiAssistant({ result, nature }: { result: CalculationResult; nature: CreditNature }) {
+export function LegalAiAssistant({ result, nature }: { result: Pick<CalculationResult, "coverageStart" | "coverageEnd" | "originalAmount" | "correctedPrincipal" | "interestTotal" | "chargesTotal" | "total" | "policyLabel" | "roundingLabel">; nature: CreditNature | "servidores" }) {
   const workerRef = useRef<Worker | null>(null);
   const requestId = useRef(0);
   const [status, setStatus] = useState<Status | null>(null);

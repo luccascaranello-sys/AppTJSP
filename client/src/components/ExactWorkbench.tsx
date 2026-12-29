@@ -8,6 +8,7 @@ import type { ExactNature } from "@/lib/exactDateRules";
 import type { SelectedSeriesMap } from "@/lib/monthlySeries";
 import type { ParsedDataset } from "@/lib/types";
 import { detectedSeries, ExactSeriesSelector, type SeriesDraft } from "./ExactSeriesSelector";
+import { LegalAiAssistant } from "./legal-ai/LegalAiAssistant";
 
 type Entry = { id: string; date: string; amount: string };
 type Mode = "single" | "allocated" | "individual";
@@ -87,6 +88,6 @@ export function ExactWorkbench() {
     {dataset && <><p>{dataset.fileName}: {dataset.records.length} competências.</p>{dataset.warnings.map((warning) => <p key={warning}>{warning}</p>)}<ExactSeriesSelector dataset={dataset} required={required} value={selection} onChange={(value) => { setSelection(value); invalidate(); }} /></>}
     {error && <p role="alert">{error}</p>}
     <button type="button" onClick={run} disabled={busy}>Calcular</button>
-    {result && <div aria-live="polite"><h3>Resultado</h3><p>Original: {money(result.original)} · Principal: {money(result.principal)} · Juros: {money(result.interest)} · Total: {money(result.total)}</p><button type="button" onClick={download}>Exportar memória CSV</button>{result.installments.map((item, index) => <details key={index}><summary>Parcela {index + 1}: {money(item.total)}</summary>{item.lines.map((line) => <p key={line.from}>{line.from} a {line.to}: {line.rule.correction}, {line.rule.interest}; correção {money(line.correction)}, juros {money(line.interest)}</p>)}</details>)}</div>}
+    {result && nature && <div aria-live="polite"><h3>Resultado</h3><p>Original: {money(result.original)} · Principal: {money(result.principal)} · Juros: {money(result.interest)} · Total: {money(result.total)}</p><button type="button" onClick={download}>Exportar memória CSV</button>{result.installments.map((item, index) => <details key={index}><summary>Parcela {index + 1}: {money(item.total)}</summary>{item.lines.map((line) => <p key={line.from}>{line.from} a {line.to}: {line.rule.correction}, {line.rule.interest}; correção {money(line.correction)}, juros {money(line.interest)}</p>)}</details>)}<LegalAiAssistant nature={nature} result={{ coverageStart: start, coverageEnd: end, originalAmount: result.original, correctedPrincipal: result.principal, interestTotal: result.interest, chargesTotal: 0, total: result.total, policyLabel: "Datas exatas inclusivas; fatores compostos e juros simples proporcionais aos dias de cada mês.", roundingLabel: "Sem arredondamento intermediário; valores monetários exibidos em centavos." }} /></div>}
   </section>;
 }
