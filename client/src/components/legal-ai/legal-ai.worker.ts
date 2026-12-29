@@ -2,6 +2,7 @@
 import * as webllm from "@mlc-ai/web-llm";
 import corpusSource from "../../../../knowledge/legal-corpus.json?raw";
 import modelAssetsSource from "./model-assets.json?raw";
+import { describeGpuFailure, modelGpuProblem, type ComputeAdapter } from "./gpuSupport";
 
 type LegalPage = { id: string; page: number; title: string; text: string };
 type LegalCorpus = { version: number; source: string; sourceFile: string; sourceSha256: string; pages: LegalPage[] };
@@ -147,10 +148,11 @@ function validateText(value: unknown, pages: LegalPage[]): string {
 }
 
 async function loadModel(id: number) {
-  const gpu = (navigator as Navigator & { gpu?: { requestAdapter: () => Promise<unknown | null> } }).gpu;
+  const gpu = (navigator as Navigator & { gpu?: { requestAdapter: () => Promise<ComputeAdapter | null> } }).gpu;
   if (!gpu) throw new Error("Este navegador não oferece WebGPU. O cálculo determinístico continua disponível.");
   const adapter = await gpu.requestAdapter();
-  if (!adapter) throw new Error("Não foi possível obter um adaptador WebGPU neste dispositivo.");
+  const problem = modelGpuProblem(adapter);
+  if (problem) throw new Error(problem);
   if (!engine) {
     installVerifiedModelFetch();
     engine = await webllm.CreateMLCEngine(MODEL_ID, {
@@ -166,9 +168,9 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
   try {
     if (type === "status") {
       const value = await verifiedCorpus();
-      const gpu = (navigator as Navigator & { gpu?: { requestAdapter: () => Promise<unknown | null> } }).gpu;
-      const available = Boolean(gpu && await gpu.requestAdapter());
-      send(id, "status", { available, modelLoaded: Boolean(engine), corpusAvailable: true, source: value.source, reason: available ? undefined : "WebGPU indisponível neste navegador ou dispositivo." });
+      const gpu = (navigator as Navigator & { gpu?: { requestAdapter: () => Promise<ComputeAdapter | null> } }).gpu;
+      const problem = gpu ? modelGpuProblem(await gpu.requestAdapter()) : "WebGPU indisponível neste navegador ou dispositivo.";
+      send(id, "status", { available: !problem, modelLoaded: Boolean(engine), corpusAvailable: true, source: value.source, reason: problem });
       return;
     }
     validateRequest(request);
@@ -180,6 +182,6 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
     const text = validateText(response.choices[0]?.message?.content, pages);
     send(id, "result", { text, citations: pages.map((page) => ({ page: page.page, title: page.title, source: source.source })), model: MODEL_ID, disclaimer: "Rascunho gerado no navegador. Conferência humana obrigatória; a IA não altera o cálculo nem substitui a análise jurídica." });
   } catch (error) {
-    send(id, "error", error instanceof Error ? error.message : "Não foi possível gerar o texto jurídico.");
+    send(id, "error", describeGpuFailure(error));
   }
 };
