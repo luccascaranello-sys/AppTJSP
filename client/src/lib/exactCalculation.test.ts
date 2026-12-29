@@ -32,4 +32,8 @@ describe("cálculo por datas exatas", () => {
     expect(result.lines[1].interestBase).toBeCloseTo(600, 10);
     expect(result.lines[2].interest).toBe(0);
   });
+  it("não omite o período compensatório anterior ao vencimento", () => {
+    const expropriation = { kind: "common" as const, possessionDate: "2021-12-01", titleDate: "2021-12-01", endDate: "2021-12-31", offer: 400, award: 1000, annualRatePercent: 6, lostProfitsProven: true, socialFunctionExclusion: false };
+    expect(() => calculateExactInstallment({ nature: "desapropriacao", installment: { amount: 1000, dueDate: "2021-12-15" }, endDate: "2021-12-31", dataset, series, expropriation })).toThrow(/não é suportada/);
+  });
 });

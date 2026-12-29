@@ -32,6 +32,9 @@ export function calculateExactInstallment(input: { nature: ExactNature; installm
   if (nature === "desapropriacao" && !input.expropriation) throw new Error("Informe os dados da desapropriação para calcular os juros compensatórios.");
   const compensation = nature === "desapropriacao" && input.expropriation ? validateExpropriation(input.expropriation) : null;
   if (compensation && dateKey(compensation.end) !== input.endDate) throw new Error("O termo final da desapropriação diverge do termo final do cálculo.");
+  if (compensation?.applicable && compensation.rate > 0 && compensation.start < cursor && compensation.start <= end && compensation.start < new Date("2022-01-01T00:00:00.000Z")) {
+    throw new Error("O início dos juros compensatórios antecede o vencimento da parcela. Esta configuração ainda não é suportada e não será calculada parcialmente.");
+  }
   const share = input.compensationShare ?? 1;
   if (!Number.isFinite(share) || share <= 0 || share > 1) throw new Error("Rateio inválido da base compensatória.");
   let compensationBase = compensation ? compensation.base * share : 0;
