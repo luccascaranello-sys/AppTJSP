@@ -9,6 +9,8 @@ import type { SelectedSeriesMap } from "@/lib/monthlySeries";
 import type { ParsedDataset } from "@/lib/types";
 import { detectedSeries, ExactSeriesSelector, type SeriesDraft } from "./ExactSeriesSelector";
 import { LegalAiAssistant } from "./legal-ai/LegalAiAssistant";
+import { emptyExpropriation, ExpropriationFields } from "./ExpropriationFields";
+import { parseExpropriationDraft } from "@/lib/expropriationInput";
 
 type Entry = { id: string; date: string; amount: string };
 type Mode = "single" | "allocated" | "individual";
@@ -27,6 +29,7 @@ export function ExactWorkbench() {
   const [entries, setEntries] = useState<Entry[]>(() => [entry()]);
   const [dataset, setDataset] = useState<ParsedDataset | null>(null);
   const [selection, setSelection] = useState<SeriesDraft>({});
+  const [expropriation, setExpropriation] = useState(emptyExpropriation);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ReturnType<typeof calculateInstallments> | null>(null);
@@ -49,6 +52,7 @@ export function ExactWorkbench() {
     try {
       if (!nature || !dataset) throw new Error("Escolha a natureza e envie a tabela de índices.");
       if (phase !== "pre") throw new Error("O cálculo só está disponível antes da expedição do requisitório.");
+      if (nature === "desapropriacao") parseExpropriationDraft(expropriation, end);
       const needed = requiredSeries(nature, start, end);
       const series: SelectedSeriesMap = {};
       for (const purpose of needed) {
@@ -83,6 +87,7 @@ export function ExactWorkbench() {
       <label className="field-block"><span>Valores</span><select value={mode} onChange={(event) => { setMode(event.target.value as Mode); invalidate(); }}><option value="single">Valor único</option><option value="allocated">Total rateado</option><option value="individual">Valor por parcela</option></select></label>
       {mode !== "individual" && <label className="field-block"><span>Valor total</span><input inputMode="decimal" value={amount} onChange={(event) => { setAmount(event.target.value); invalidate(); }} /></label>}
     </div>
+    {nature === "desapropriacao" && <ExpropriationFields value={expropriation} onChange={(value) => { setExpropriation(value); invalidate(); }} />}
     {mode !== "single" && <section aria-label="Vencimentos"><h3>Parcelas</h3>{entries.map((item, index) => <div className="installment-row" key={item.id}><span className="installment-number">{index + 1}</span><label className="field-block"><span>Vencimento</span><input type="date" value={item.date} onChange={(event) => { setEntries((current) => current.map((row) => row.id === item.id ? { ...row, date: event.target.value } : row)); invalidate(); }} /></label>{mode === "individual" && <label className="field-block"><span>Valor</span><input inputMode="decimal" value={item.amount} onChange={(event) => { setEntries((current) => current.map((row) => row.id === item.id ? { ...row, amount: event.target.value } : row)); invalidate(); }} /></label>}{entries.length > 1 && <button type="button" onClick={() => { setEntries((current) => current.filter((row) => row.id !== item.id)); invalidate(); }}>Remover</button>}</div>)}<button type="button" onClick={() => { setEntries((current) => [...current, entry()]); invalidate(); }}>Adicionar parcela</button></section>}
     <label className="field-block"><span>Tabelas Markdown ou PDF com texto selecionável</span><input type="file" multiple accept=".md,.pdf,text/markdown,application/pdf" disabled={busy} onChange={(event) => { void load(Array.from(event.target.files ?? [])); event.target.value = ""; }} /></label>
     {dataset && <><p>{dataset.fileName}: {dataset.records.length} competências.</p>{dataset.warnings.map((warning) => <p key={warning}>{warning}</p>)}<ExactSeriesSelector dataset={dataset} required={required} value={selection} onChange={(value) => { setSelection(value); invalidate(); }} /></>}
