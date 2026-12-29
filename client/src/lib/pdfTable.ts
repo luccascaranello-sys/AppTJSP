@@ -58,6 +58,18 @@ export function extractPdfTable(pages: PdfPageText[], fileName: string): ParsedD
       else if (/^poupanca$/.test(label)) name = "Poupança — taxa mensal (%)";
       return name ? [{ name, x: item.x + item.width / 2 }] : [];
     });
+    // Títulos do TJSP podem estar quebrados em linhas centralizadas. O índice
+    // da tabela CNJ tem composição histórica: preservá-lo sem rotulá-lo como
+    // uma série pura de IPCA-E evita seleção automática indevida para todo o período.
+    for (const anchor of headerItems.filter((item) => /^tabela res cnj$/.test(key(item.text)))) {
+      const center = anchor.x + anchor.width / 2;
+      const fragments = headerItems.filter((item) => Math.abs(item.x + item.width / 2 - center) < 12 && item.y <= anchor.y && anchor.y - item.y < 40).sort((a, b) => b.y - a.y).map((item) => item.text).join(" ");
+      const title = key(fragments);
+      if (/\b303\s+19\b/.test(title) && /\bipca\b/.test(title)) {
+        recognized.push({ name: "Tabela CNJ 303/2019 — índice acumulado (verifique a composição histórica)", x: center });
+        warnings.add("A tabela CNJ é um índice acumulado com composição histórica. Confira sua aplicabilidade antes de associá-la a uma série.");
+      }
+    }
     if (recognized.length) {
       const centers = [...recognized.map((item) => item.x), ...otherCenters];
       const score = (x: number) => lines.filter((line) => line.some((item) => month(item.text)) && line.some((item) => numeric(item.text) !== null && Math.abs(item.x + item.width / 2 - x) < 20 && centers.every((other) => Math.abs(other - x) < 1 || Math.abs(item.x + item.width / 2 - x) < Math.abs(item.x + item.width / 2 - other)))).length;

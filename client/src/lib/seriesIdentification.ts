@@ -6,7 +6,7 @@ export type SeriesRepresentation = "monthly-percent" | "monthly-factor" | "index
 export interface SeriesIdentification { column: string | null; representation: SeriesRepresentation | null; candidates: string[] }
 
 const normalized = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9%]+/g, " ").trim();
-function representationOf(column: string): SeriesRepresentation | null {
+export function representationOf(column: string): SeriesRepresentation | null {
   const key = normalized(column);
   return /\b(fator acumulado|indice|numero indice)\b/.test(key) ? "index-level"
     : /acumulad/.test(key) && /%|percentual/.test(key) ? "cumulative-percent"
@@ -26,6 +26,13 @@ export function identifySeries(dataset: ParsedDataset, purpose: SeriesPurpose, m
     return /\bpoupanca\b/.test(key);
   });
   let column = candidates.length === 1 ? candidates[0] : null;
+  if (column && months.length) {
+    const representation = representationOf(column);
+    if (representation) {
+      try { for (const month of months) monthlyFactor(dataset, { column, representation }, month, purpose); }
+      catch { column = null; }
+    }
+  }
   if (!column && months.length && candidates.length > 1) {
     const usable = candidates.flatMap((name) => {
       const representation = representationOf(name);

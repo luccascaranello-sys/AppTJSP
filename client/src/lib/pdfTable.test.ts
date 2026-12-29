@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { extractPdfTable } from "./pdfTable";
+import { identifySeries, representationOf } from "./seriesIdentification";
 
 describe("leitura de tabela PDF", () => {
   it("alinha dados sintéticos aos cabeçalhos reconhecidos", () => {
@@ -50,5 +51,21 @@ describe("leitura de tabela PDF", () => {
   it("reconhece competências numéricas em PDFs", () => {
     const result = extractPdfTable([{ items: [{ text: "SELIC", x: 100, y: 200, width: 20 }, { text: "01/2022", x: 10, y: 100, width: 20 }, { text: "0,70", x: 100, y: 100, width: 20 }] }], "synthetic.pdf");
     expect(result.records[0].month).toBe("2022-01");
+  });
+  it("preserva índice CNJ com cabeçalho dividido e não presume sua composição histórica", () => {
+    const result = extractPdfTable([{ items: [
+      { text: "IPCA-e", x: 100, y: 200, width: 20 },
+      { text: "Tabela Res. CNJ", x: 200, y: 200, width: 40 },
+      { text: "nº 303/19-IPCA-", x: 200, y: 190, width: 40 },
+      { text: "E", x: 218, y: 180, width: 4 },
+      { text: "jan/22", x: 10, y: 100, width: 20 },
+      { text: "1.234,56", x: 200, y: 100, width: 40 },
+    ] }], "synthetic.pdf");
+    const column = result.columns.find((name) => name.includes("Tabela CNJ"));
+    expect(column).toBeTruthy();
+    expect(result.records[0].values[column!]).toBe(1234.56);
+    expect(representationOf(column!)).toBe("index-level");
+    expect(identifySeries(result, "ipca-e", ["2022-01"]).column).toBeNull();
+    expect(result.warnings.join(" ")).toMatch(/composição histórica/);
   });
 });
