@@ -88,6 +88,7 @@ export function LegalAiAssistant({ result, nature }: { result: Pick<CalculationR
         <span className={`legal-ai-status ${status?.available ? "is-ready" : "is-offline"}`}><span />{checking ? "Verificando" : status?.available ? "WebGPU disponível" : "Indisponível"}</span>
       </div>
       <p className="legal-ai-description">Gera um rascunho complementar com base na fundamentação jurídica incorporada ao aplicativo e nos dados já apurados. A IA não recalcula valores nem modifica os critérios.</p>
+      <p className="legal-ai-notice"><AlertCircle size={15} />A base jurídica incorporada contém datas ou critérios que podem divergir dos aplicados no cálculo. Confira o rascunho com o memorial antes de utilizá-lo.</p>
       <p className="legal-ai-description">O modelo é baixado sob demanda (aproximadamente 2,3 GB) e executado localmente no navegador. A primeira inicialização pode levar alguns minutos.</p>
       <label className="legal-ai-label" htmlFor="legal-ai-instruction">Orientação adicional (opcional)</label>
       <textarea id="legal-ai-instruction" className="legal-ai-textarea" value={instruction} maxLength={1200} onChange={(event) => setInstruction(event.target.value)} placeholder="Ex.: redija em dois parágrafos e destaque a transição entre os regimes efetivamente abrangidos." />
