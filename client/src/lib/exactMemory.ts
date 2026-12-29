@@ -1,0 +1,20 @@
+import { safeCsvLabel } from "./exportSafety";
+import type { ExactNature } from "./exactDateRules";
+import type { ExactResult } from "./exactCalculation";
+import type { SelectedSeriesMap } from "./monthlySeries";
+
+export interface ExactMemoryInput { nature: ExactNature; source: string; endDate: string; series: SelectedSeriesMap; installments: ExactResult[] }
+const cell = (value: string | number) => `"${safeCsvLabel(String(value)).replace(/"/g, '""')}"`;
+
+/** Memorial auditável; células são protegidas contra fórmulas em planilhas. */
+export function exactMemoryCsv(input: ExactMemoryInput): string {
+  const rows: Array<Array<string | number>> = [
+    ["Memória de cálculo — fase anterior à expedição"], ["Natureza", input.nature], ["Fonte", input.source], ["Termo final", input.endDate],
+    ["Séries"], ...Object.entries(input.series).map(([purpose, selection]) => [purpose, selection?.column ?? "", selection?.representation ?? ""]),
+    [], ["Parcela", "Início", "Fim", "Correção", "Juros", "Fator", "Taxa proporcional", "Valor correção", "Valor juros", "Principal"],
+  ];
+  input.installments.forEach((installment, index) => installment.lines.forEach((line) => rows.push([index + 1, line.from, line.to, line.rule.correction, line.rule.interest, line.factor, line.interestRate, line.correction, line.interest, line.principal])));
+  rows.push([], ["Parcela", "Valor original", "Principal corrigido", "Juros", "Total"]);
+  input.installments.forEach((installment, index) => rows.push([index + 1, installment.original, installment.principal, installment.interest, installment.total]));
+  return "\uFEFF" + rows.map((row) => row.map(cell).join(";")).join("\r\n");
+}

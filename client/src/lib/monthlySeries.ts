@@ -1,0 +1,31 @@
+import type { ParsedDataset } from "./types";
+import type { SeriesPurpose, SeriesRepresentation } from "./seriesIdentification";
+
+export interface SelectedSeries { column: string; representation: SeriesRepresentation }
+export type SelectedSeriesMap = Partial<Record<SeriesPurpose, SelectedSeries>>;
+
+function previousMonth(month: string): string {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error(`Competência inválida: ${month}.`);
+  const [year, m] = month.split("-").map(Number);
+  return m === 1 ? `${year - 1}-12` : `${year}-${String(m - 1).padStart(2, "0")}`;
+}
+
+/** Converte o valor da competência em fator mensal, sem interpolação. */
+export function monthlyFactor(dataset: ParsedDataset, selection: SelectedSeries | undefined, month: string, label: string): number {
+  if (!selection || !dataset.columns.includes(selection.column)) throw new Error(`Identifique a série ${label} na tabela.`);
+  const record = dataset.records.find((item) => item.month === month);
+  const current = record?.values[selection.column];
+  if (current == null || !Number.isFinite(current)) throw new Error(`Falta ${label} para ${month}. O cálculo foi bloqueado.`);
+  let factor: number;
+  if (selection.representation === "monthly-percent") factor = 1 + current / 100;
+  else if (selection.representation === "monthly-factor") factor = current;
+  else if (selection.representation === "index-level") {
+    const prior = dataset.records.find((item) => item.month === previousMonth(month))?.values[selection.column];
+    if (prior == null || !Number.isFinite(prior) || prior <= 0) throw new Error(`Falta o índice de base anterior a ${month} para ${label}.`);
+    factor = current / prior;
+  } else throw new Error(`O formato da série ${label} não foi identificado.`);
+  if (!Number.isFinite(factor) || factor <= 0) throw new Error(`Fator inválido para ${label} em ${month}.`);
+  return factor;
+}
+
+export function priorMonth(month: string): string { return previousMonth(month); }

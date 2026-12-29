@@ -1,5 +1,9 @@
 # Restrições invioláveis — CalculaTJSP
 
+## Atualização autorizada para o plano atual
+
+O usuário autorizou novos módulos auxiliares para implementar o plano de atualização de datas e critérios de cálculo. Essa autorização preserva os sete arquivos protegidos e os backups; as alterações devem ser isoladas e acompanhadas de testes. A tabela TJSP de poupança será fornecida posteriormente: não presumir dados nem usar o PDF fornecido somente como referência de layout.
+
 ## Preservação funcional
 
 - Os arquivos `client/src/lib/calculator.ts`, `tjspSelicCalculation.ts`, `legalCriteria.ts`, `minuta.ts`, `types.ts`, `natureRules.ts` e `tjspMarkdown.ts` devem permanecer byte a byte idênticos aos hashes do baseline aprovado registrados em `scripts/verify-protected-files.mjs`.

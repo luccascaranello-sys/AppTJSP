@@ -5,12 +5,14 @@ import { Route, Router as WouterRouter, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
+import { ExactWorkbench } from "./components/ExactWorkbench";
 
 function Router() {
   // make sure to consider if you need authentication for certain routes
   return (
     <WouterRouter base={import.meta.env.BASE_URL}>
       <Switch>
+        {import.meta.env.DEV && <Route path="/previa-datas-exatas"><main className="app-shell"><div className="single-workbench"><div className="single-form"><h1>Prévia interna — cálculo com datas exatas</h1><ExactWorkbench /></div></div></main></Route>}
         <Route path={"/"} component={Home} />
         <Route path={"/404"} component={NotFound} />
         {/* Final fallback route */}

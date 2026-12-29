@@ -1,0 +1,50 @@
+export interface ExpropriationCase {
+  kind: "common" | "agrarian";
+  possessionDate: string;
+  titleDate: string;
+  endDate: string;
+  offer: number;
+  award: number;
+  lostProfitsProven: boolean;
+  socialFunctionExclusion: boolean;
+  annualRatePercent: number;
+}
+
+export interface CompensationLine { year: number; from: string; to: string; days: number; daysInYear: number; interest: number }
+
+function dateValue(input: string): Date {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input);
+  if (!match) throw new Error("Informe todas as datas da desapropriação.");
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (year < 100 || date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) throw new Error(`Data inválida: ${input}.`);
+  return date;
+}
+
+/** Calcula juros simples sobre a diferença declarada, por dias reais de cada ano. */
+export function compensatoryInterest(input: ExpropriationCase): { base: number; total: number; lines: CompensationLine[] } {
+  const possession = dateValue(input.possessionDate);
+  const title = dateValue(input.titleDate);
+  const end = dateValue(input.endDate);
+  if (!Number.isFinite(input.offer) || input.offer < 0 || !Number.isFinite(input.award) || input.award <= input.offer) throw new Error("Informe a oferta e um valor fixado maior que a oferta.");
+  if (!Number.isFinite(input.annualRatePercent) || input.annualRatePercent < 0 || (input.kind === "common" && input.annualRatePercent > 6) || (input.kind === "agrarian" && input.annualRatePercent > 100)) throw new Error("Informe uma taxa compensatória válida; na desapropriação comum o limite é 6% ao ano.");
+  if (typeof input.lostProfitsProven !== "boolean" || typeof input.socialFunctionExclusion !== "boolean") throw new Error("Informe as condições de incidência dos juros compensatórios.");
+  const start = possession > title ? possession : title;
+  if (end < start) throw new Error("O termo final é anterior ao início dos juros compensatórios.");
+  const base = input.award - input.offer;
+  if (!input.lostProfitsProven || input.socialFunctionExclusion) return { base, total: 0, lines: [] };
+  const lines: CompensationLine[] = [];
+  let cursor = start;
+  const dayMs = 86_400_000;
+  while (cursor <= end) {
+    const year = cursor.getUTCFullYear();
+    const afterYear = new Date(Date.UTC(year + 1, 0, 1));
+    const afterEnd = new Date(end.getTime() + dayMs);
+    const after = afterEnd < afterYear ? afterEnd : afterYear;
+    const days = (after.getTime() - cursor.getTime()) / dayMs;
+    const daysInYear = (afterYear.getTime() - Date.UTC(year, 0, 1)) / dayMs;
+    lines.push({ year, from: cursor.toISOString().slice(0, 10), to: new Date(after.getTime() - dayMs).toISOString().slice(0, 10), days, daysInYear, interest: base * (input.annualRatePercent / 100) * days / daysInYear });
+    cursor = after;
+  }
+  return { base, total: lines.reduce((sum, line) => sum + line.interest, 0), lines };
+}

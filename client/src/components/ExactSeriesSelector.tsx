@@ -1,0 +1,38 @@
+import { useMemo } from "react";
+import { identifySeries, type SeriesPurpose, type SeriesRepresentation } from "@/lib/seriesIdentification";
+import type { SelectedSeriesMap } from "@/lib/monthlySeries";
+import type { ParsedDataset } from "@/lib/types";
+
+export type SeriesDraft = Partial<Record<SeriesPurpose, { column?: string; representation?: SeriesRepresentation }>>;
+const labels: Record<SeriesPurpose, string> = { "ipca-e": "IPCA-E", ipca: "IPCA", "ipca-15": "IPCA-15", selic: "SELIC", poupanca: "Poupança" };
+const purposes: SeriesPurpose[] = ["ipca-e", "ipca", "ipca-15", "selic", "poupanca"];
+
+export function detectedSeries(dataset: ParsedDataset): SelectedSeriesMap {
+  const result: SelectedSeriesMap = {};
+  for (const purpose of purposes) {
+    const found = identifySeries(dataset, purpose);
+    if (found.column && found.representation) result[purpose] = { column: found.column, representation: found.representation };
+  }
+  return result;
+}
+
+/** Exibe escolhas manuais somente quando a coluna ou seu formato não são identificáveis. */
+export function ExactSeriesSelector({ dataset, required, value, onChange }: { dataset: ParsedDataset; required: SeriesPurpose[]; value: SeriesDraft; onChange: (value: SeriesDraft) => void }) {
+  const detections = useMemo(() => Object.fromEntries(purposes.map((purpose) => [purpose, identifySeries(dataset, purpose)])) as Record<SeriesPurpose, ReturnType<typeof identifySeries>>, [dataset]);
+  const options = dataset.columns.filter((_, index) => index !== dataset.dateColumn);
+  return <section aria-label="Séries identificadas">
+    <h3>Séries da tabela</h3>
+    {required.map((purpose) => {
+      const automatic = detections[purpose];
+      const selection = value[purpose];
+      const needsColumn = !automatic.column;
+      const needsFormat = !automatic.representation;
+      return <div className="series-grid" key={purpose}>
+        {!needsColumn && !needsFormat ? <p><strong>{labels[purpose]}:</strong> {automatic.column}</p> : <>
+          {needsColumn && <label className="field-block"><span>Coluna de {labels[purpose]}</span><select value={selection?.column ?? ""} onChange={(event) => onChange({ ...value, [purpose]: { ...selection, column: event.target.value } })}><option value="">Selecione a série</option>{options.map((column) => <option key={column} value={column}>{column}</option>)}</select></label>}
+          {needsFormat && <label className="field-block"><span>Interpretação de {labels[purpose]}</span><select value={selection?.representation ?? ""} onChange={(event) => onChange({ ...value, [purpose]: { ...selection, column: selection?.column ?? automatic.column ?? "", representation: (event.target.value || undefined) as SeriesRepresentation | undefined } })}><option value="">Selecione o formato</option><option value="monthly-percent">Variação mensal em percentual</option><option value="monthly-factor">Fator mensal</option><option value="index-level">Fator acumulado ou número-índice</option></select></label>}
+        </>}
+      </div>;
+    })}
+  </section>;
+}

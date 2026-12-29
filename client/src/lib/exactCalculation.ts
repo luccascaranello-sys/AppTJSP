@@ -1,0 +1,63 @@
+import { legalRate, prorateMonthlyFactor, prorateSimpleMonthlyRate } from "./dailyMath";
+import { rulesOnDate, type ExactNature, type ExactRule } from "./exactDateRules";
+import { monthlyFactor, priorMonth, type SelectedSeriesMap } from "./monthlySeries";
+import type { ParsedDataset } from "./types";
+
+export interface ExactInstallment { dueDate: string; amount: number }
+export interface ExactLine { from: string; to: string; rule: ExactRule; factor: number; interestRate: number; correction: number; interest: number; principal: number }
+export interface ExactResult { original: number; principal: number; interest: number; total: number; lines: ExactLine[] }
+
+function validDate(input: string): Date {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input)) throw new Error("Informe datas exatas válidas.");
+  const [y, m, d] = input.split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (y < 100 || date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) throw new Error(`Data inválida: ${input}.`);
+  return date;
+}
+const dateKey = (date: Date) => date.toISOString().slice(0, 10);
+const nextDay = (date: Date) => new Date(date.getTime() + 86_400_000);
+const previousDay = (date: Date) => new Date(date.getTime() - 86_400_000);
+const sameRule = (a: ExactRule, b: ExactRule) => a.correction === b.correction && a.interest === b.interest;
+
+/** Cálculo de uma parcela. Limites de período são inclusivos. */
+export function calculateExactInstallment(input: { nature: ExactNature; installment: ExactInstallment; endDate: string; dataset: ParsedDataset; series: SelectedSeriesMap }): ExactResult {
+  const { nature, installment, dataset, series } = input;
+  const end = validDate(input.endDate);
+  let cursor = validDate(installment.dueDate);
+  if (end < cursor) throw new Error("O vencimento precisa ser anterior ou igual ao termo final.");
+  if (!Number.isFinite(installment.amount) || installment.amount <= 0 || installment.amount > 10_000_000_000) throw new Error("Informe valor positivo dentro do limite técnico de R$ 10 bilhões.");
+  if (nature === "desapropriacao") throw new Error("O fluxo de desapropriação precisa dos dados de juros compensatórios; cálculo bloqueado até sua integração.");
+  let principal = installment.amount;
+  let interest = 0;
+  const lines: ExactLine[] = [];
+  while (cursor <= end) {
+    const from = dateKey(cursor);
+    const rule = rulesOnDate(nature, from);
+    const month = from.slice(0, 7);
+    const daysInMonth = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 0)).getUTCDate();
+    let after = nextDay(cursor);
+    while (after <= end && dateKey(after).slice(0, 7) === month && sameRule(rule, rulesOnDate(nature, dateKey(after)))) after = nextDay(after);
+    const days = (after.getTime() - cursor.getTime()) / 86_400_000;
+    const fullFactor = monthlyFactor(dataset, series[rule.correction], month, rule.correction);
+    const factor = prorateMonthlyFactor(fullFactor, days, daysInMonth);
+    const before = principal;
+    principal *= factor;
+    const correction = principal - before;
+    let monthlyRate = 0;
+    if (rule.interest === "0.5-percent-month") monthlyRate = 0.005;
+    else if (rule.interest === "1-percent-month") monthlyRate = 0.01;
+    else if (rule.interest === "poupanca") {
+      if (!series.poupanca) throw new Error(`A tabela fonte TJSP da poupança é necessária para ${month}.`);
+      monthlyRate = monthlyFactor(dataset, series.poupanca, month, "poupança") - 1;
+    } else if (rule.interest === "taxa-legal") {
+      monthlyRate = legalRate(monthlyFactor(dataset, series.selic, month, "SELIC"), monthlyFactor(dataset, series["ipca-15"], priorMonth(month), "IPCA-15 anterior"));
+    }
+    const interestRate = prorateSimpleMonthlyRate(monthlyRate, days, daysInMonth);
+    const lineInterest = principal * interestRate;
+    interest += lineInterest;
+    if (![principal, interest, principal + interest].every((value) => Number.isFinite(value) && Math.abs(value) <= 10_000_000_000)) throw new Error("Resultado excede o limite técnico de precisão.");
+    lines.push({ from, to: dateKey(previousDay(after)), rule, factor, interestRate, correction, interest: lineInterest, principal });
+    cursor = after;
+  }
+  return { original: installment.amount, principal, interest, total: principal + interest, lines };
+}

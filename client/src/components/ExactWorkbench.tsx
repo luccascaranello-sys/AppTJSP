@@ -1,0 +1,92 @@
+import { useMemo, useState } from "react";
+import { parseBrazilianAmount } from "@/lib/calculator";
+import { allocateToDates, calculateInstallments } from "@/lib/installments";
+import { readIndexFiles } from "@/lib/readIndexFiles";
+import { requiredSeries } from "@/lib/requiredSeries";
+import { exactMemoryCsv } from "@/lib/exactMemory";
+import type { ExactNature } from "@/lib/exactDateRules";
+import type { SelectedSeriesMap } from "@/lib/monthlySeries";
+import type { ParsedDataset } from "@/lib/types";
+import { detectedSeries, ExactSeriesSelector, type SeriesDraft } from "./ExactSeriesSelector";
+
+type Entry = { id: string; date: string; amount: string };
+type Mode = "single" | "allocated" | "individual";
+const label: Record<ExactNature, string> = { geral: "Administrativa geral", servidores: "Servidores e empregados públicos", previdenciaria: "Previdenciária", tributaria: "Tributária", desapropriacao: "Desapropriação" };
+const money = (amount: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(amount);
+const entry = (): Entry => ({ id: crypto.randomUUID(), date: "", amount: "" });
+
+/** Fluxo em preparação; a rota pública será trocada após a verificação integral. */
+export function ExactWorkbench() {
+  const [nature, setNature] = useState<ExactNature | "">("");
+  const [phase, setPhase] = useState("");
+  const [mode, setMode] = useState<Mode>("single");
+  const [amount, setAmount] = useState("");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [entries, setEntries] = useState<Entry[]>(() => [entry()]);
+  const [dataset, setDataset] = useState<ParsedDataset | null>(null);
+  const [selection, setSelection] = useState<SeriesDraft>({});
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<ReturnType<typeof calculateInstallments> | null>(null);
+  const required = useMemo(() => {
+    if (!nature || !start || !end) return [];
+    try { return requiredSeries(nature, start, end); } catch { return []; }
+  }, [nature, start, end]);
+
+  const invalidate = () => { setResult(null); setError(""); };
+  const load = async (files: File[]) => {
+    invalidate(); setDataset(null); setSelection({});
+    if (!files.length) return;
+    setBusy(true);
+    try { const parsed = await readIndexFiles(files); setDataset(parsed); setSelection(detectedSeries(parsed)); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao ler tabela."); }
+    finally { setBusy(false); }
+  };
+  const run = () => {
+    invalidate();
+    try {
+      if (!nature || !dataset) throw new Error("Escolha a natureza e envie a tabela de índices.");
+      if (phase !== "pre") throw new Error("O cálculo só está disponível antes da expedição do requisitório.");
+      const needed = requiredSeries(nature, start, end);
+      const series: SelectedSeriesMap = {};
+      for (const purpose of needed) {
+        const item = selection[purpose];
+        if (!item?.column || !item.representation) throw new Error(`Identifique a série ${purpose} e seu formato.`);
+        series[purpose] = { column: item.column, representation: item.representation };
+      }
+      const values = mode === "single" ? [{ dueDate: start, amount: parseBrazilianAmount(amount) }]
+        : mode === "allocated" ? allocateToDates(parseBrazilianAmount(amount), entries.map((item) => item.date))
+          : entries.map((item) => ({ dueDate: item.date, amount: parseBrazilianAmount(item.amount) }));
+      if (values.some((item) => item.dueDate < start || item.dueDate > end)) throw new Error("Cada vencimento deve estar dentro do período informado.");
+      setResult(calculateInstallments({ nature, endDate: end, installments: values, dataset, series }));
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível calcular."); }
+  };
+  const download = () => {
+    if (!result || !dataset || !nature) return;
+    const series: SelectedSeriesMap = {};
+    for (const purpose of required) {
+      const item = selection[purpose];
+      if (item?.column && item.representation) series[purpose] = { column: item.column, representation: item.representation };
+    }
+    const csv = exactMemoryCsv({ nature, source: dataset.fileName, endDate: end, series, installments: result.installments });
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "memoria-calculo-tjsp.csv"; anchor.click(); URL.revokeObjectURL(url);
+  };
+  return <section aria-label="Calculadora com datas exatas">
+    <div className="bounded-grid">
+      <label className="field-block"><span>Natureza jurídica</span><select value={nature} onChange={(event) => { setNature(event.target.value as ExactNature | ""); invalidate(); }}><option value="">Selecione</option>{Object.entries(label).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+      <label className="field-block"><span>Requisitório</span><select value={phase} onChange={(event) => { setPhase(event.target.value); invalidate(); }}><option value="">Selecione</option><option value="pre">Ainda não expedido</option><option value="post">Já expedido</option></select></label>
+      <label className="field-block"><span>Data inicial</span><input type="date" value={start} onChange={(event) => { setStart(event.target.value); invalidate(); }} /></label>
+      <label className="field-block"><span>Data final</span><input type="date" value={end} onChange={(event) => { setEnd(event.target.value); invalidate(); }} /></label>
+      <label className="field-block"><span>Valores</span><select value={mode} onChange={(event) => { setMode(event.target.value as Mode); invalidate(); }}><option value="single">Valor único</option><option value="allocated">Total rateado</option><option value="individual">Valor por parcela</option></select></label>
+      {mode !== "individual" && <label className="field-block"><span>Valor total</span><input inputMode="decimal" value={amount} onChange={(event) => { setAmount(event.target.value); invalidate(); }} /></label>}
+    </div>
+    {mode !== "single" && <section aria-label="Vencimentos"><h3>Parcelas</h3>{entries.map((item, index) => <div className="installment-row" key={item.id}><span className="installment-number">{index + 1}</span><label className="field-block"><span>Vencimento</span><input type="date" value={item.date} onChange={(event) => { setEntries((current) => current.map((row) => row.id === item.id ? { ...row, date: event.target.value } : row)); invalidate(); }} /></label>{mode === "individual" && <label className="field-block"><span>Valor</span><input inputMode="decimal" value={item.amount} onChange={(event) => { setEntries((current) => current.map((row) => row.id === item.id ? { ...row, amount: event.target.value } : row)); invalidate(); }} /></label>}{entries.length > 1 && <button type="button" onClick={() => { setEntries((current) => current.filter((row) => row.id !== item.id)); invalidate(); }}>Remover</button>}</div>)}<button type="button" onClick={() => { setEntries((current) => [...current, entry()]); invalidate(); }}>Adicionar parcela</button></section>}
+    <label className="field-block"><span>Tabelas Markdown ou PDF com texto selecionável</span><input type="file" multiple accept=".md,.pdf,text/markdown,application/pdf" disabled={busy} onChange={(event) => { void load(Array.from(event.target.files ?? [])); event.target.value = ""; }} /></label>
+    {dataset && <><p>{dataset.fileName}: {dataset.records.length} competências.</p>{dataset.warnings.map((warning) => <p key={warning}>{warning}</p>)}<ExactSeriesSelector dataset={dataset} required={required} value={selection} onChange={(value) => { setSelection(value); invalidate(); }} /></>}
+    {error && <p role="alert">{error}</p>}
+    <button type="button" onClick={run} disabled={busy}>Calcular</button>
+    {result && <div aria-live="polite"><h3>Resultado</h3><p>Original: {money(result.original)} · Principal: {money(result.principal)} · Juros: {money(result.interest)} · Total: {money(result.total)}</p><button type="button" onClick={download}>Exportar memória CSV</button>{result.installments.map((item, index) => <details key={index}><summary>Parcela {index + 1}: {money(item.total)}</summary>{item.lines.map((line) => <p key={line.from}>{line.from} a {line.to}: {line.rule.correction}, {line.rule.interest}; correção {money(line.correction)}, juros {money(line.interest)}</p>)}</details>)}</div>}
+  </section>;
+}
