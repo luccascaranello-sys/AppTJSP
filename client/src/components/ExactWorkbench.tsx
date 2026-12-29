@@ -4,6 +4,7 @@ import { allocateToDates, calculateInstallments } from "@/lib/installments";
 import { readIndexFiles } from "@/lib/readIndexFiles";
 import { requiredSeries } from "@/lib/requiredSeries";
 import { exactMemoryCsv } from "@/lib/exactMemory";
+import { buildExactMinute } from "@/lib/exactMinute";
 import type { ExactNature } from "@/lib/exactDateRules";
 import type { SelectedSeriesMap } from "@/lib/monthlySeries";
 import type { ParsedDataset } from "@/lib/types";
@@ -36,6 +37,7 @@ export function ExactWorkbench() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ReturnType<typeof calculateInstallments> | null>(null);
+  const [copied, setCopied] = useState(false);
   const required = useMemo(() => {
     if (!nature || !start || !end) return [];
     try { return requiredSeries(nature, start, end); } catch { return []; }
@@ -83,6 +85,11 @@ export function ExactWorkbench() {
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = "memoria-calculo-tjsp.csv"; anchor.click(); URL.revokeObjectURL(url);
   };
+  const minute = result && nature ? buildExactMinute({ nature, start, end, source: [dataset?.fileName, dailyFile].filter(Boolean).join("; "), installments: result.installments }) : "";
+  const copyMinute = async () => {
+    try { await navigator.clipboard.writeText(minute); setCopied(true); window.setTimeout(() => setCopied(false), 1600); }
+    catch { setError("Não foi possível copiar automaticamente. Selecione o texto e copie manualmente."); }
+  };
   return <section aria-label="Calculadora com datas exatas">
     <div className="bounded-grid">
       <label className="field-block"><span>Natureza jurídica</span><select value={nature} onChange={(event) => { setNature(event.target.value as ExactNature | ""); invalidate(); }}><option value="">Selecione</option>{Object.entries(label).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
@@ -98,7 +105,7 @@ export function ExactWorkbench() {
     {dailyFile && <p>{dailyFile}: séries diárias {Object.keys(daily).join(", ")}.</p>}
     {dataset && <><p>{dataset.fileName}: {dataset.records.length} competências.</p>{dataset.warnings.map((warning) => <p key={warning}>{warning}</p>)}<ExactSeriesSelector dataset={dataset} required={required.filter((purpose) => !daily[purpose])} value={selection} onChange={(value) => { setSelection(value); invalidate(); }} /></>}
     {error && <p role="alert">{error}</p>}
-    <button type="button" onClick={run} disabled={busy}>Calcular</button>
-    {result && nature && <div aria-live="polite"><h3>Resultado</h3><p>Original: {money(result.original)} · Principal: {money(result.principal)} · Juros: {money(result.interest)} · Total: {money(result.total)}</p><button type="button" onClick={download}>Exportar memória CSV</button>{result.installments.map((item, index) => <details key={index}><summary>Parcela {index + 1}: {money(item.total)}</summary>{item.lines.map((line) => <p key={line.from}>{line.from} a {line.to}: {line.rule.correction}, {line.rule.interest}; correção {money(line.correction)}, juros {money(line.interest)}</p>)}</details>)}<LegalAiAssistant nature={nature} result={{ coverageStart: start, coverageEnd: end, originalAmount: result.original, correctedPrincipal: result.principal, interestTotal: result.interest, chargesTotal: 0, total: result.total, policyLabel: "Datas exatas inclusivas; fatores compostos e juros simples proporcionais aos dias de cada mês.", roundingLabel: "Sem arredondamento intermediário; valores monetários exibidos em centavos." }} /></div>}
+    <button className="primary-action" type="button" onClick={run} disabled={busy}>Calcular</button>
+    {result && nature && <div className="result-section" aria-live="polite"><h3>Resultado</h3><p>Original: {money(result.original)} · Principal: {money(result.principal)} · Juros: {money(result.interest)} · Total: {money(result.total)}</p><button className="secondary-action" type="button" onClick={download}>Exportar memória CSV</button>{result.installments.map((item, index) => <details key={index}><summary>Parcela {index + 1}: {money(item.total)}</summary>{item.lines.map((line) => <p key={line.from}>{line.from} a {line.to}: {line.rule.correction}, {line.rule.interest}; correção {money(line.correction)}, juros {money(line.interest)}</p>)}</details>)}<section className="minute-area"><h3>Texto para revisão</h3><button className="secondary-action" type="button" onClick={() => void copyMinute()}>{copied ? "Copiado" : "Copiar texto"}</button><div className="minute-text" style={{ whiteSpace: "pre-wrap" }} tabIndex={0}>{minute}</div></section><LegalAiAssistant nature={nature} result={{ coverageStart: start, coverageEnd: end, originalAmount: result.original, correctedPrincipal: result.principal, interestTotal: result.interest, chargesTotal: 0, total: result.total, policyLabel: "Datas exatas inclusivas; fatores compostos e juros simples proporcionais aos dias de cada mês.", roundingLabel: "Sem arredondamento intermediário; valores monetários exibidos em centavos." }} /></div>}
   </section>;
 }

@@ -1,0 +1,25 @@
+import type { ExactResult } from "./exactCalculation";
+import type { ExactNature } from "./exactDateRules";
+import type { InterestRule } from "./exactDateRules";
+
+const labels: Record<ExactNature, string> = { geral: "administrativa geral", servidores: "servidores e empregados públicos", previdenciaria: "previdenciária", tributaria: "tributária", desapropriacao: "desapropriação" };
+const money = (value: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
+const date = (value: string) => value.split("-").reverse().join("/");
+const interestLabels: Record<InterestRule, string> = { "0.5-percent-month": "0,5% ao mês", "1-percent-month": "1% ao mês", poupanca: "remuneração da poupança", "taxa-legal": "Taxa Legal", compensatorios: "compensatórios", none: "sem juros separados" };
+
+/** Rascunho descritivo com base exclusivamente nos resultados calculados. */
+export function buildExactMinute(input: { nature: ExactNature; start: string; end: string; source: string; installments: ExactResult[] }): string {
+  const original = input.installments.reduce((sum, item) => sum + item.original, 0);
+  const principal = input.installments.reduce((sum, item) => sum + item.principal, 0);
+  const interest = input.installments.reduce((sum, item) => sum + item.interest, 0);
+  const periods = input.installments.flatMap((item, index) => item.lines.map((line) => `Parcela ${index + 1}, de ${date(line.from)} a ${date(line.to)}: correção ${line.rule.correction.toUpperCase()}; juros ${interestLabels[line.rule.interest]}; fator ${line.factor.toPrecision(10)}; taxa proporcional ${(line.interestRate * 100).toPrecision(8)}%; correção ${money(line.correction)} e juros ${money(line.interest)}.`));
+  return [
+    "MEMÓRIA DE CÁLCULO — RASCUNHO PARA CONFERÊNCIA",
+    `Natureza informada: ${labels[input.nature]}. Período informado: ${date(input.start)} a ${date(input.end)}. Fase anterior à expedição declarada pelo usuário.`,
+    `Fonte das séries: ${input.source}.`,
+    `Valor original: ${money(original)}. Principal corrigido: ${money(principal)}. Juros: ${money(interest)}. Total atualizado: ${money(principal + interest)}.`,
+    "Datas inicial e final de cada trecho incluídas. Fatores mensais foram proporcionalizados em escala composta e taxas simples pelos dias reais do mês quando não havia série diária.",
+    ...periods,
+    "Os valores e critérios devem ser conferidos com o título, a tabela de índices e profissional habilitado antes de uso.",
+  ].join("\n\n");
+}
