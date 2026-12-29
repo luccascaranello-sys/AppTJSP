@@ -4,12 +4,26 @@ import type { SelectedSeriesMap } from "./monthlySeries";
 import type { ParsedDataset } from "./types";
 import type { ExpropriationCase } from "./expropriation";
 import type { DailySeriesMap } from "./dailySeries";
+import { parseDateInput } from "./calculator";
 
 /** Distribui o valor sem arredondamento intermediário. */
 export function allocateToDates(total: number, dates: string[]): ExactInstallment[] {
   if (!Number.isFinite(total) || total <= 0 || dates.length < 1) throw new Error("Informe valor positivo e pelo menos uma data de vencimento.");
   const share = total / dates.length;
   return dates.map((dueDate, index) => ({ dueDate, amount: index === dates.length - 1 ? total - share * (dates.length - 1) : share }));
+}
+
+/** Verifica o período declarado e devolve o vencimento mais antigo. */
+export function earliestDueDate(start: string, end: string, dates: string[]): string {
+  const first = parseDateInput(start);
+  const last = parseDateInput(end);
+  if (!first || !last || first > last) throw new Error("Informe um período geral válido.");
+  if (!dates.length) throw new Error("Informe ao menos um vencimento.");
+  for (const value of dates) {
+    const due = parseDateInput(value);
+    if (!due || due < first || due > last) throw new Error("Cada vencimento deve estar dentro do período informado.");
+  }
+  return dates.reduce((earliest, value) => value < earliest ? value : earliest);
 }
 
 export function calculateInstallments(input: { nature: ExactNature; installments: ExactInstallment[]; endDate: string; dataset: ParsedDataset; series: SelectedSeriesMap; dailySeries?: DailySeriesMap; expropriation?: ExpropriationCase }): { original: number; principal: number; interest: number; total: number; installments: ExactResult[] } {

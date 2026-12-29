@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { parseBrazilianAmount } from "@/lib/calculator";
-import { allocateToDates, calculateInstallments } from "@/lib/installments";
+import { allocateToDates, calculateInstallments, earliestDueDate } from "@/lib/installments";
 import { readIndexFiles } from "@/lib/readIndexFiles";
 import { requiredMonths, requiredSeries } from "@/lib/requiredSeries";
 import { exactMemoryCsv } from "@/lib/exactMemory";
@@ -38,10 +38,14 @@ export function ExactWorkbench() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ReturnType<typeof calculateInstallments> | null>(null);
   const [copied, setCopied] = useState(false);
+  let coverageStart = start;
+  if (mode !== "single" && start && end) {
+    try { coverageStart = earliestDueDate(start, end, entries.map((item) => item.date)); } catch { /* Os campos incompletos serão apontados ao calcular. */ }
+  }
   const months = useMemo(() => {
-    if (!nature || !start || !end) return {};
-    try { return requiredMonths(nature, start, end); } catch { return {}; }
-  }, [nature, start, end]);
+    if (!nature || !coverageStart || !end) return {};
+    try { return requiredMonths(nature, coverageStart, end); } catch { return {}; }
+  }, [nature, coverageStart, end]);
   const required = Object.keys(months) as ReturnType<typeof requiredSeries>;
   useEffect(() => { if (dataset) setSelection(detectedSeries(dataset, months)); }, [dataset, months]);
 
@@ -60,7 +64,9 @@ export function ExactWorkbench() {
       if (!nature || (!dataset && !dailyFile)) throw new Error("Escolha a natureza e envie a tabela de índices.");
       if (phase !== "pre") throw new Error("O cálculo só está disponível antes da expedição do requisitório.");
       const expropriationCase = nature === "desapropriacao" ? parseExpropriationDraft(expropriation, end) : undefined;
-      const needed = requiredSeries(nature, start, end);
+      const dates = mode === "single" ? [start] : entries.map((item) => item.date);
+      const actualStart = earliestDueDate(start, end, dates);
+      const needed = requiredSeries(nature, actualStart, end);
       const series: SelectedSeriesMap = {};
       for (const purpose of needed) {
         if (daily[purpose]) continue;
@@ -71,7 +77,6 @@ export function ExactWorkbench() {
       const values = mode === "single" ? [{ dueDate: start, amount: parseBrazilianAmount(amount) }]
         : mode === "allocated" ? allocateToDates(parseBrazilianAmount(amount), entries.map((item) => item.date))
           : entries.map((item) => ({ dueDate: item.date, amount: parseBrazilianAmount(item.amount) }));
-      if (values.some((item) => item.dueDate < start || item.dueDate > end)) throw new Error("Cada vencimento deve estar dentro do período informado.");
       const source = dataset ?? { fileName: dailyFile, sheetName: "Séries diárias", headerRow: 1, dateColumn: 0, columns: ["Data"], records: [], warnings: [] };
       setResult(calculateInstallments({ nature, endDate: end, installments: values, dataset: source, series, dailySeries: daily, expropriation: expropriationCase }));
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível calcular."); }
@@ -108,6 +113,6 @@ export function ExactWorkbench() {
     {dataset && <><p>{dataset.fileName}: {dataset.records.length} competências.</p>{dataset.warnings.map((warning) => <p key={warning}>{warning}</p>)}<ExactSeriesSelector dataset={dataset} required={required.filter((purpose) => !daily[purpose])} months={months} value={selection} onChange={(value) => { setSelection(value); invalidate(); }} /></>}
     {error && <p role="alert">{error}</p>}
     <button className="primary-action" type="button" onClick={run} disabled={busy}>Calcular</button>
-    {result && nature && <div className="result-section" aria-live="polite"><h3>Resultado</h3><p>Original: {money(result.original)} · Principal: {money(result.principal)} · Juros: {money(result.interest)} · Total: {money(result.total)}</p><button className="secondary-action" type="button" onClick={download}>Exportar memória CSV</button>{result.installments.map((item, index) => <details key={index}><summary>Parcela {index + 1}: {money(item.total)}</summary>{item.lines.map((line) => <p key={line.from}>{line.from} a {line.to}: {line.rule.correction}, {line.rule.interest}; correção {money(line.correction)}, juros {money(line.interest)}</p>)}</details>)}<section className="minute-area"><h3>Texto para revisão</h3><button className="secondary-action" type="button" onClick={() => void copyMinute()}>{copied ? "Copiado" : "Copiar texto"}</button><div className="minute-text" style={{ whiteSpace: "pre-wrap" }} tabIndex={0}>{minute}</div></section><LegalAiAssistant nature={nature} result={{ coverageStart: start, coverageEnd: end, originalAmount: result.original, correctedPrincipal: result.principal, interestTotal: result.interest, chargesTotal: 0, total: result.total, policyLabel: "Datas exatas inclusivas; fatores compostos e juros simples proporcionais aos dias de cada mês.", roundingLabel: "Sem arredondamento intermediário; valores monetários exibidos em centavos." }} /></div>}
+    {result && nature && <div className="result-section" aria-live="polite"><h3>Resultado</h3><p>Original: {money(result.original)} · Principal: {money(result.principal)} · Juros: {money(result.interest)} · Total: {money(result.total)}</p><button className="secondary-action" type="button" onClick={download}>Exportar memória CSV</button>{result.installments.map((item, index) => <details key={index}><summary>Parcela {index + 1}: {money(item.total)}</summary>{item.lines.map((line) => <p key={line.from}>{line.from} a {line.to}: {line.rule.correction}, {line.rule.interest}; correção {money(line.correction)}, juros {money(line.interest)}</p>)}</details>)}<section className="minute-area"><h3>Texto para revisão</h3><button className="secondary-action" type="button" onClick={() => void copyMinute()}>{copied ? "Copiado" : "Copiar texto"}</button><div className="minute-text" style={{ whiteSpace: "pre-wrap" }} tabIndex={0}>{minute}</div></section><LegalAiAssistant nature={nature} result={{ coverageStart, coverageEnd: end, originalAmount: result.original, correctedPrincipal: result.principal, interestTotal: result.interest, chargesTotal: 0, total: result.total, policyLabel: "Datas exatas inclusivas; fatores compostos e juros simples proporcionais aos dias de cada mês.", roundingLabel: "Sem arredondamento intermediário; valores monetários exibidos em centavos." }} /></div>}
   </section>;
 }
