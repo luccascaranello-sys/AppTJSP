@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { identifySeries, representationOf, type SeriesPurpose, type SeriesRepresentation } from "@/lib/seriesIdentification";
+import { compatibleSeriesColumn, identifySeries, representationOf, type SeriesPurpose, type SeriesRepresentation } from "@/lib/seriesIdentification";
 import type { SelectedSeriesMap } from "@/lib/monthlySeries";
 import type { ParsedDataset } from "@/lib/types";
 import type { RequiredMonths } from "@/lib/requiredSeries";
@@ -26,11 +26,12 @@ export function ExactSeriesSelector({ dataset, required, months, value, onChange
     {required.map((purpose) => {
       const automatic = detections[purpose];
       const selection = value[purpose];
-      const needsColumn = !automatic.column;
-      const needsFormat = !automatic.representation && !(selection?.column && representationOf(selection.column));
+      const needsColumn = !automatic.column || Boolean(selection?.column && selection.column !== automatic.column);
+      const selectedColumn = selection?.column ?? automatic.column;
+      const needsFormat = !selection?.representation && !(selectedColumn && representationOf(selectedColumn));
       return <div className="series-grid" key={purpose}>
-        {!needsColumn && !needsFormat ? <p><strong>{labels[purpose]}:</strong> {automatic.column}</p> : <>
-          {needsColumn && <label className="field-block"><span>Coluna de {labels[purpose]}</span><select value={selection?.column ?? ""} onChange={(event) => onChange({ ...value, [purpose]: { column: event.target.value, representation: representationOf(event.target.value) ?? undefined } })}><option value="">Selecione a série</option>{options.map((column) => <option key={column} value={column}>{column}</option>)}</select></label>}
+        {!needsColumn && !needsFormat ? <p><strong>{labels[purpose]}:</strong> {selection?.column ?? automatic.column}</p> : <>
+          {needsColumn && <label className="field-block"><span>Coluna de {labels[purpose]}</span><select value={selection?.column ?? ""} onChange={(event) => onChange({ ...value, [purpose]: { column: event.target.value, representation: representationOf(event.target.value) ?? undefined } })}><option value="">Selecione a série</option>{options.filter((column) => compatibleSeriesColumn(column, purpose)).map((column) => <option key={column} value={column}>{column}</option>)}</select></label>}
           {needsFormat && <label className="field-block"><span>Interpretação de {labels[purpose]}</span><select value={selection?.representation ?? ""} onChange={(event) => onChange({ ...value, [purpose]: { ...selection, column: selection?.column ?? automatic.column ?? "", representation: (event.target.value || undefined) as SeriesRepresentation | undefined } })}><option value="">Selecione o formato</option><option value="monthly-percent">Variação mensal em percentual</option><option value="monthly-factor">Fator mensal</option><option value="index-level">Fator acumulado ou número-índice</option><option value="cumulative-percent">Percentual acumulado</option></select></label>}
         </>}
       </div>;

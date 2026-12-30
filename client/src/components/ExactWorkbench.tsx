@@ -14,6 +14,8 @@ import { emptyExpropriation, ExpropriationFields } from "./ExpropriationFields";
 import { parseExpropriationDraft } from "@/lib/expropriationInput";
 import { compensationCoverageStart } from "@/lib/expropriation";
 import type { DailySeriesMap } from "@/lib/dailySeries";
+import { readSelicTarget, type SelicTargetTable } from "@/lib/selicTarget";
+import { compatibleSeriesColumn } from "@/lib/seriesIdentification";
 
 type Entry = { id: string; date: string; amount: string };
 type Mode = "single" | "allocated" | "individual";
@@ -33,6 +35,9 @@ export function ExactWorkbench() {
   const [dataset, setDataset] = useState<ParsedDataset | null>(null);
   const [daily, setDaily] = useState<DailySeriesMap>({});
   const [dailyFile, setDailyFile] = useState("");
+  const [targetFile, setTargetFile] = useState<File | null>(null);
+  const [target, setTarget] = useState<SelicTargetTable | undefined>();
+  const [targetColumn, setTargetColumn] = useState("");
   const [selection, setSelection] = useState<SeriesDraft>({});
   const [expropriation, setExpropriation] = useState(emptyExpropriation);
   const [error, setError] = useState("");
@@ -57,9 +62,18 @@ export function ExactWorkbench() {
     if (!daily[purpose] && item?.column && item.representation) activeSeries[purpose] = { column: item.column, representation: item.representation };
   }
   const activeDaily = required.filter((purpose) => Boolean(daily[purpose]));
-  useEffect(() => { if (dataset) setSelection(detectedSeries(dataset, months)); }, [dataset, months]);
+  const importWarnings = [...(dataset?.warnings ?? []), ...(Object.values(activeSeries).some((item) => /composição histórica/i.test(item?.column ?? "")) ? ["A série selecionada possui composição histórica; confira sua aplicabilidade ao período."] : [])];
+  useEffect(() => { if (dataset) setSelection((current) => ({ ...detectedSeries(dataset, months), ...current })); }, [dataset, months]);
 
   const invalidate = () => { setResult(null); setError(""); };
+  const loadTarget = async (file: File | null, column = "") => {
+    invalidate(); setTarget(undefined); setTargetFile(file); setTargetColumn(column);
+    if (!file) return;
+    setBusy(true);
+    try { setTarget(await readSelicTarget(file, column ? Number(column) - 1 : undefined)); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao ler a meta SELIC."); }
+    finally { setBusy(false); }
+  };
   const load = async (files: File[]) => {
     invalidate(); setDataset(null); setSelection({}); setDaily({}); setDailyFile("");
     if (!files.length) return;
@@ -82,22 +96,23 @@ export function ExactWorkbench() {
         if (daily[purpose]) continue;
         const item = selection[purpose];
         if (!item?.column || !item.representation) throw new Error(`Identifique a série ${purpose} e seu formato.`);
+        if (!compatibleSeriesColumn(item.column, purpose)) throw new Error(`A coluna escolhida é incompatível com a série ${purpose}.`);
         series[purpose] = { column: item.column, representation: item.representation };
       }
       const values = mode === "single" ? [{ dueDate: start, amount: parseBrazilianAmount(amount) }]
         : mode === "allocated" ? allocateToDates(parseBrazilianAmount(amount), entries.map((item) => item.date))
           : entries.map((item) => ({ dueDate: item.date, amount: parseBrazilianAmount(item.amount) }));
       const source = dataset ?? { fileName: dailyFile, sheetName: "Séries diárias", headerRow: 1, dateColumn: 0, columns: ["Data"], records: [], warnings: [] };
-      setResult(calculateInstallments({ nature, endDate: end, installments: values, dataset: source, series, dailySeries: daily, expropriation: expropriationCase }));
+      setResult(calculateInstallments({ nature, endDate: end, installments: values, dataset: source, series, dailySeries: daily, expropriation: expropriationCase, selicTarget: target }));
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível calcular."); }
   };
   const download = () => {
     if (!result || !nature || (!dataset && !dailyFile)) return;
-    const csv = exactMemoryCsv({ nature, source: [dataset?.fileName, dailyFile].filter(Boolean).join("; "), endDate: end, series: activeSeries, dailyPurposes: activeDaily, expropriation: nature === "desapropriacao" ? parseExpropriationDraft(expropriation, end) : undefined, installments: result.installments });
+    const csv = exactMemoryCsv({ nature, source: [dataset?.fileName, dailyFile, target?.fileName].filter(Boolean).join("; "), endDate: end, series: activeSeries, dailyPurposes: activeDaily, warnings: importWarnings, expropriation: nature === "desapropriacao" ? parseExpropriationDraft(expropriation, end) : undefined, installments: result.installments });
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = "memoria-calculo-tjsp.csv"; anchor.click(); URL.revokeObjectURL(url);
   };
-  const minute = result && nature ? buildExactMinute({ nature, start, end, source: [dataset?.fileName, dailyFile].filter(Boolean).join("; "), series: activeSeries, dailyPurposes: activeDaily, expropriation: nature === "desapropriacao" ? parseExpropriationDraft(expropriation, end) : undefined, installments: result.installments }) : "";
+  const minute = result && nature ? buildExactMinute({ nature, start, end, source: [dataset?.fileName, dailyFile, target?.fileName].filter(Boolean).join("; "), series: activeSeries, dailyPurposes: activeDaily, warnings: importWarnings, expropriation: nature === "desapropriacao" ? parseExpropriationDraft(expropriation, end) : undefined, installments: result.installments }) : "";
   const copyMinute = async () => {
     try { await navigator.clipboard.writeText(minute); setCopied(true); window.setTimeout(() => setCopied(false), 1600); }
     catch { setError("Não foi possível copiar automaticamente. Selecione o texto e copie manualmente."); }
@@ -114,10 +129,12 @@ export function ExactWorkbench() {
     {nature === "desapropriacao" && <ExpropriationFields value={expropriation} onChange={(value) => { setExpropriation(value); invalidate(); }} />}
     {mode !== "single" && <section aria-label="Vencimentos"><h3>Parcelas</h3>{entries.map((item, index) => <div className="installment-row" key={item.id}><span className="installment-number">{index + 1}</span><label className="field-block"><span>Vencimento</span><input type="date" value={item.date} onChange={(event) => { setEntries((current) => current.map((row) => row.id === item.id ? { ...row, date: event.target.value } : row)); invalidate(); }} /></label>{mode === "individual" && <label className="field-block"><span>Valor</span><input inputMode="decimal" value={item.amount} onChange={(event) => { setEntries((current) => current.map((row) => row.id === item.id ? { ...row, amount: event.target.value } : row)); invalidate(); }} /></label>}{entries.length > 1 && <button type="button" onClick={() => { setEntries((current) => current.filter((row) => row.id !== item.id)); invalidate(); }}>Remover</button>}</div>)}<button type="button" onClick={() => { setEntries((current) => [...current, entry()]); invalidate(); }}>Adicionar parcela</button></section>}
     <label className="field-block"><span>Tabelas Markdown ou PDF com texto selecionável</span><input type="file" multiple accept=".md,.pdf,text/markdown,application/pdf" disabled={busy} onChange={(event) => { void load(Array.from(event.target.files ?? [])); event.target.value = ""; }} /><small>O app identifica séries mensais e diárias; cabeçalhos devem indicar a série e seus valores.</small></label>
+    <label className="field-block"><span>Tabela histórica da meta SELIC (PDF ou Markdown)</span><input type="file" accept=".md,.pdf,text/markdown,application/pdf" disabled={busy} onChange={(event) => { void loadTarget(event.target.files?.[0] ?? null); event.target.value = ""; }} /><small>Informe períodos de vigência com data inicial e final e a meta anual em percentual.</small></label>
+    {targetFile && !target && <label className="field-block"><span>Número da coluna da meta anual, se a identificação automática falhar</span><input type="number" min="1" max="101" value={targetColumn} onChange={(event) => setTargetColumn(event.target.value)} /><button type="button" onClick={() => void loadTarget(targetFile, targetColumn)}>Ler coluna indicada</button></label>}
     {dailyFile && <p>{dailyFile}: séries diárias {Object.keys(daily).join(", ")}.</p>}
-    {dataset && <><p>{dataset.fileName}: {dataset.records.length} competências.</p>{dataset.warnings.map((warning) => <p key={warning}>{warning}</p>)}<ExactSeriesSelector dataset={dataset} required={required.filter((purpose) => !daily[purpose])} months={months} value={selection} onChange={(value) => { setSelection(value); invalidate(); }} /></>}
+    {dataset && <>{importWarnings.map((warning) => <p key={warning}>{warning}</p>)}<ExactSeriesSelector dataset={dataset} required={required.filter((purpose) => !daily[purpose])} months={months} value={selection} onChange={(value) => { setSelection(value); invalidate(); }} /></>}
     {error && <p role="alert">{error}</p>}
     <button className="primary-action" type="button" onClick={run} disabled={busy}>Calcular</button>
-    {result && nature && <div className="result-section" aria-live="polite"><h3>Resultado</h3><p>Original: {money(result.original)} · Principal: {money(result.principal)} · Juros: {money(result.interest)} · Total: {money(result.total)}</p><button className="secondary-action" type="button" onClick={download}>Exportar memória CSV</button>{result.installments.map((item, index) => <details key={index}><summary>Parcela {index + 1}, vencimento {item.dueDate}: {money(item.total)}</summary>{item.lines.map((line) => <p key={line.from}>{line.from} a {line.to}: {line.rule.correction}, {line.rule.interest}; correção {money(line.correction)}, juros {money(line.interest)}</p>)}</details>)}<section className="minute-area"><h3>Texto para revisão</h3><button className="secondary-action" type="button" onClick={() => void copyMinute()}>{copied ? "Copiado" : "Copiar texto"}</button><div className="minute-text" style={{ whiteSpace: "pre-wrap" }} tabIndex={0}>{minute}</div></section><LegalAiAssistant nature={nature} result={{ coverageStart, coverageEnd: end, originalAmount: result.original, correctedPrincipal: result.principal, interestTotal: result.interest, chargesTotal: 0, total: result.total, policyLabel: "Datas exatas inclusivas; SELIC única de 01/01/2022 a 09/09/2025; desde 10/09/2025, IPCA e taxa legal simples: máximo de SELIC acumulada dividida pelo fator IPCA-15 anterior menos 1 e zero. Regimes anteriores dependem da natureza e constam no memorial.", roundingLabel: "Sem arredondamento intermediário; valores monetários exibidos em centavos." }} /></div>}
+    {result && nature && <div className="result-section" aria-live="polite"><h3>Resultado</h3><p>Original: {money(result.original)} · Principal: {money(result.principal)} · Juros: {money(result.interest)} · Total: {money(result.total)}</p><button className="secondary-action" type="button" onClick={download}>Exportar memória CSV</button>{result.installments.map((item, index) => <details key={index}><summary>Parcela {index + 1}, vencimento {item.dueDate}: {money(item.total)}</summary>{item.lines.map((line) => <p key={line.from}>{line.from} a {line.to}: {line.rule.correction}, {line.rule.interest}; correção {money(line.correction)}, juros {money(line.interest)}{line.targetPeriod && `; meta em ${line.targetPeriod}: ${line.targetPercent}% ao ano; taxa mensal ${((line.monthlyInterestRate ?? 0) * 100).toFixed(6)}%`}{line.selicFactor !== undefined && `; fatores SELIC ${line.selicFactor} e IPCA anterior ${line.priorIpcaFactor}`}</p>)}</details>)}<section className="minute-area"><h3>Texto para revisão</h3><button className="secondary-action" type="button" onClick={() => void copyMinute()}>{copied ? "Copiado" : "Copiar texto"}</button><div className="minute-text" style={{ whiteSpace: "pre-wrap" }} tabIndex={0}>{minute}</div></section><LegalAiAssistant nature={nature} result={{ coverageStart, coverageEnd: end, originalAmount: result.original, correctedPrincipal: result.principal, interestTotal: result.interest, chargesTotal: 0, total: result.total, policyLabel: "Datas exatas inclusivas; SELIC única de 01/01/2022 a 09/09/2025; desde 10/09/2025, IPCA e taxa legal simples: máximo de SELIC acumulada dividida pelo fator IPCA do IBGE anterior (regra personalizada) menos 1 e zero. Regimes anteriores dependem da natureza e constam no memorial.", roundingLabel: "Sem arredondamento intermediário; valores monetários exibidos em centavos." }} /></div>}
   </section>;
 }

@@ -4,9 +4,10 @@ import { createMonthlyLookup, monthlyFactor, priorMonth, type MonthlyLookup, typ
 import type { ParsedDataset } from "./types";
 import { compensationCoverageStart, validateExpropriation, type ExpropriationCase } from "./expropriation";
 import { dailyIntervalFactor, type DailySeriesMap } from "./dailySeries";
+import { ensureTargetCoverage, savingsPeriodStart, savingsRate, targetAt, type SelicTargetTable } from "./selicTarget";
 
 export interface ExactInstallment { dueDate: string; amount: number }
-export interface ExactLine { from: string; to: string; rule: ExactRule; factor: number; interestRate: number; interestBase: number; correction: number; interest: number; principal: number }
+export interface ExactLine { from: string; to: string; rule: ExactRule; factor: number; interestRate: number; interestBase: number; correction: number; interest: number; principal: number; targetPeriod?: string; targetPercent?: number; monthlyInterestRate?: number; selicFactor?: number; priorIpcaFactor?: number }
 export interface ExactResult { dueDate: string; original: number; principal: number; interest: number; total: number; lines: ExactLine[] }
 
 function validDate(input: string): Date {
@@ -22,7 +23,7 @@ const previousDay = (date: Date) => new Date(date.getTime() - 86_400_000);
 const sameRule = (a: ExactRule, b: ExactRule) => a.correction === b.correction && a.interest === b.interest;
 
 /** Cálculo de uma parcela. Limites de período são inclusivos. */
-export function calculateExactInstallment(input: { nature: ExactNature; installment: ExactInstallment; endDate: string; dataset: ParsedDataset; series: SelectedSeriesMap; monthlyLookup?: MonthlyLookup; dailySeries?: DailySeriesMap; expropriation?: ExpropriationCase; compensationShare?: number }): ExactResult {
+export function calculateExactInstallment(input: { nature: ExactNature; installment: ExactInstallment; endDate: string; dataset: ParsedDataset; series: SelectedSeriesMap; monthlyLookup?: MonthlyLookup; dailySeries?: DailySeriesMap; expropriation?: ExpropriationCase; compensationShare?: number; selicTarget?: SelicTargetTable }): ExactResult {
   const { nature, installment, dataset, series } = input;
   const lookup = input.monthlyLookup ?? createMonthlyLookup(dataset);
   const end = validDate(input.endDate);
@@ -46,7 +47,7 @@ export function calculateExactInstallment(input: { nature: ExactNature; installm
     const month = from.slice(0, 7);
     const daysInMonth = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 0)).getUTCDate();
     let after = nextDay(cursor);
-    while (after <= end && dateKey(after).slice(0, 7) === month && sameRule(rule, rulesOnDate(nature, dateKey(after))) && !(compensation && cursor < compensation.start && after >= compensation.start) && !(cursor < due && after >= due)) after = nextDay(after);
+    while (after <= end && dateKey(after).slice(0, 7) === month && sameRule(rule, rulesOnDate(nature, dateKey(after))) && !(compensation && cursor < compensation.start && after >= compensation.start) && !(cursor < due && after >= due) && !(rule.interest === "poupanca" && (dateKey(after) === "2012-05-04" || savingsPeriodStart(installment.dueDate, dateKey(after)) !== savingsPeriodStart(installment.dueDate, from)))) after = nextDay(after);
     const days = (after.getTime() - cursor.getTime()) / 86_400_000;
     const through = dateKey(previousDay(after));
     const dailyFactor = dailyIntervalFactor(input.dailySeries ?? {}, rule.correction, from, through);
@@ -57,24 +58,33 @@ export function calculateExactInstallment(input: { nature: ExactNature; installm
     if (compensation && cursor >= compensation.start) compensationBase *= factor;
     const correction = principal - before;
     let monthlyRate = 0;
+    let targetPeriod: string | undefined;
+    let targetPercent: number | undefined;
+    let selicFactor: number | undefined;
+    let priorIpcaFactor: number | undefined;
     if (rule.interest === "0.5-percent-month") monthlyRate = 0.005;
     else if (rule.interest === "1-percent-month") monthlyRate = 0.01;
     else if (rule.interest === "poupanca") {
-      if (!series.poupanca && !input.dailySeries?.poupanca) throw new Error(`A tabela fonte TJSP da poupança é necessária para ${month}.`);
-      if (!input.dailySeries?.poupanca) monthlyRate = monthlyFactor(dataset, series.poupanca, month, "poupança", lookup) - 1;
+      if (from < "2012-05-04") monthlyRate = 0.005;
+      else {
+        targetPeriod = savingsPeriodStart(installment.dueDate, from);
+        ensureTargetCoverage(input.selicTarget, targetPeriod, through);
+        targetPercent = targetAt(input.selicTarget, targetPeriod);
+        monthlyRate = savingsRate(targetPercent);
+      }
     } else if (rule.interest === "taxa-legal") {
       const previous = priorMonth(month);
       const [previousYear, previousMonth] = previous.split("-").map(Number);
       const priorLast = new Date(Date.UTC(previousYear, previousMonth, 0)).getUTCDate();
       const selic = dailyIntervalFactor(input.dailySeries ?? {}, "selic", `${month}-01`, `${month}-${String(daysInMonth).padStart(2, "0")}`) ?? monthlyFactor(dataset, series.selic, month, "SELIC", lookup);
-      const ipca15 = dailyIntervalFactor(input.dailySeries ?? {}, "ipca-15", `${previous}-01`, `${previous}-${String(priorLast).padStart(2, "0")}`) ?? monthlyFactor(dataset, series["ipca-15"], previous, "IPCA-15 anterior", lookup);
-      monthlyRate = legalRate(selic, ipca15);
+      const ipca = dailyIntervalFactor(input.dailySeries ?? {}, "ipca", `${previous}-01`, `${previous}-${String(priorLast).padStart(2, "0")}`) ?? monthlyFactor(dataset, series.ipca, previous, "IPCA anterior", lookup);
+      selicFactor = selic; priorIpcaFactor = ipca;
+      monthlyRate = legalRate(selic, ipca);
     }
     const annualDays = (Date.UTC(cursor.getUTCFullYear() + 1, 0, 1) - Date.UTC(cursor.getUTCFullYear(), 0, 1)) / 86_400_000;
-    const dailySavings = rule.interest === "poupanca" ? dailyIntervalFactor(input.dailySeries ?? {}, "poupanca", from, through, "simple") : null;
     const interestRate = rule.interest === "compensatorios" && compensation && compensation.applicable && cursor >= compensation.start
       ? compensation.rate * days / annualDays
-      : dailySavings === null ? prorateSimpleMonthlyRate(monthlyRate, days, daysInMonth) : dailySavings - 1;
+      : prorateSimpleMonthlyRate(monthlyRate, days, daysInMonth);
     let compensationInterestBase = compensationBase;
     if (rule.interest === "compensatorios" && compensation && compensation.applicable && cursor >= compensation.start) {
       let dailyBase = compensationBaseBefore;
@@ -92,7 +102,7 @@ export function calculateExactInstallment(input: { nature: ExactNature; installm
     const lineInterest = interestBase * interestRate;
     interest += lineInterest;
     if (![principal, interest, principal + interest].every((value) => Number.isFinite(value) && Math.abs(value) <= 10_000_000_000)) throw new Error("Resultado excede o limite técnico de precisão.");
-    lines.push({ from, to: dateKey(previousDay(after)), rule, factor, interestRate, interestBase, correction, interest: lineInterest, principal });
+    lines.push({ from, to: dateKey(previousDay(after)), rule, factor, interestRate, interestBase, correction, interest: lineInterest, principal, targetPeriod, targetPercent, monthlyInterestRate: monthlyRate, selicFactor, priorIpcaFactor });
     cursor = after;
   }
   return { dueDate: installment.dueDate, original: installment.amount, principal, interest, total: principal + interest, lines };

@@ -22,7 +22,7 @@ describe("cálculo por datas exatas", () => {
     expect(result.lines[1].interestRate).toBe(0);
   });
   it("bloqueia dados indispensáveis ausentes", () => {
-    expect(() => calculateExactInstallment({ nature: "previdenciaria", installment: { amount: 100, dueDate: "2021-12-01" }, endDate: "2021-12-31", dataset, series })).toThrow(/poupança/);
+    expect(() => calculateExactInstallment({ nature: "previdenciaria", installment: { amount: 100, dueDate: "2021-12-01" }, endDate: "2021-12-31", dataset, series })).toThrow(/meta SELIC/);
     expect(() => calculateExactInstallment({ nature: "desapropriacao", installment: { amount: 100, dueDate: "2021-12-01" }, endDate: "2021-12-31", dataset, series })).toThrow(/desapropriação/);
   });
   it("separa juros compensatórios na data de imissão e os encerra na SELIC única", () => {

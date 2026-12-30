@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { identifySeries } from "./seriesIdentification";
+import { compatibleSeriesColumn, identifySeries } from "./seriesIdentification";
 import type { ParsedDataset } from "./types";
 
 const dataset = (columns: string[]): ParsedDataset => ({ fileName: "synthetic.md", sheetName: "test", headerRow: 1, dateColumn: 0, columns, records: [], warnings: [] });
@@ -30,5 +30,16 @@ describe("identificação automática de séries", () => {
     const source = dataset(["Competência", "SELIC mensal (%)", "SELIC fator acumulado"]);
     source.records = [{ month: "2022-01", rowNumber: 1, values: { "SELIC mensal (%)": 0, "SELIC fator acumulado": 100 } }, { month: "2022-02", rowNumber: 2, values: { "SELIC mensal (%)": 2, "SELIC fator acumulado": 102 } }];
     expect(identifySeries(source, "selic", ["2022-02"]).column).toBe("SELIC mensal (%)");
+  });
+  it("prefere a coluna mensal ao acumulado quando ambas cobrem a competência", () => {
+    const source = dataset(["Competência", "SELIC mensal (%)", "SELIC acumulada (%)"]);
+    source.records = [{ month: "2022-01", rowNumber: 1, values: { "SELIC mensal (%)": 0, "SELIC acumulada (%)": 0 } }, { month: "2022-02", rowNumber: 2, values: { "SELIC mensal (%)": 1, "SELIC acumulada (%)": 10 } }];
+    expect(identifySeries(source, "selic", ["2022-02"]).column).toBe("SELIC mensal (%)");
+  });
+  it("impede rótulos conhecidos incompatíveis, mas permite uma coluna sem nome reconhecível", () => {
+    expect(compatibleSeriesColumn("IPCA-E", "ipca")).toBe(false);
+    expect(compatibleSeriesColumn("IPCA-15", "ipca")).toBe(false);
+    expect(compatibleSeriesColumn("Meta Selic anual", "selic")).toBe(false);
+    expect(compatibleSeriesColumn("Série A", "ipca")).toBe(true);
   });
 });

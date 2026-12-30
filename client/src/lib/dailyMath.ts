@@ -15,9 +15,9 @@ export function prorateSimpleMonthlyRate(rate: number, days: number, daysInMonth
 }
 
 /** Taxa Legal acordada, com piso zero. Os argumentos são fatores positivos. */
-export function legalRate(selicFactor: number, priorIpca15Factor: number): number {
-  if (!Number.isFinite(selicFactor) || selicFactor <= 0 || !Number.isFinite(priorIpca15Factor) || priorIpca15Factor <= 0) {
-    throw new Error("Os fatores SELIC e IPCA-15 precisam ser positivos e finitos.");
+export function legalRate(selicFactor: number, priorIpcaFactor: number): number {
+  if (!Number.isFinite(selicFactor) || selicFactor <= 0 || !Number.isFinite(priorIpcaFactor) || priorIpcaFactor <= 0) {
+    throw new Error("Os fatores SELIC e IPCA precisam ser positivos e finitos.");
   }
-  return Math.max(selicFactor / priorIpca15Factor - 1, 0);
+  return Math.max(selicFactor / priorIpcaFactor - 1, 0);
 }

@@ -97,6 +97,6 @@ describe("leitura de tabela PDF", () => {
     expect(result.records[0].values[column!]).toBe(1234.56);
     expect(representationOf(column!)).toBe("index-level");
     expect(identifySeries(result, "ipca-e", ["2022-01"]).column).toBeNull();
-    expect(result.warnings.join(" ")).toMatch(/composição histórica/);
+    expect(result.warnings.join(" ")).not.toMatch(/composição histórica/);
   });
 });

@@ -7,6 +7,7 @@ const key = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").to
 const names: Record<string, string> = { jan: "01", fev: "02", mar: "03", abr: "04", mai: "05", jun: "06", jul: "07", ago: "08", set: "09", out: "10", nov: "11", dez: "12" };
 
 function month(text: string): string | null {
+  if (/[()]/.test(text)) return null;
   const numericMonth = /^(?:(\d{4})[-/](0?[1-9]|1[0-2])|(0?[1-9]|1[0-2])[-/](\d{4}))$/.exec(text.trim());
   if (numericMonth) return numericMonth[1] ? `${numericMonth[1]}-${numericMonth[2].padStart(2, "0")}` : `${numericMonth[4]}-${numericMonth[3].padStart(2, "0")}`;
   const match = key(text).match(/^(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez) (\d{2}|\d{4})$/);
@@ -71,7 +72,7 @@ export function extractPdfTable(pages: PdfPageText[], fileName: string): ParsedD
   const seenColumns = new Set<string>();
   for (let page = 0; page < pages.length; page++) {
     const selected = mostCompletePageTable(pages[page]);
-    if (selected.ambiguous) warnings.add(`Mais de uma tabela candidata foi encontrada na página ${page + 1}; foi escolhida a de maior cobertura. Confira a escolha na tabela original.`);
+    if (selected.ambiguous) warnings.add("Mais de uma tabela candidata foi encontrada em uma ou mais páginas; foi escolhida a de maior cobertura. Confira a escolha na tabela original.");
     const lines = groupPdfLines(selected.page.items);
     const firstDataY = lines.find((line) => line.some((item) => month(item.text)))?.[0].y;
     if (firstDataY === undefined) continue;
@@ -94,11 +95,16 @@ export function extractPdfTable(pages: PdfPageText[], fileName: string): ParsedD
     if (dateHeader) {
       const dateItem = dateHeader.find((item) => /^(competencia|mes|data|referencia)$/.test(key(item.text)))!;
       for (const item of dateHeader) {
-        const name = item.text.trim();
+        let name = item.text.trim();
         const x = item.x + item.width / 2;
-        if (item === dateItem || item.x <= dateItem.x || !key(name) || name.length > 100 || numeric(name) !== null || recognized.some((known) => Math.abs(known.x - x) < 2)) continue;
+        if (item === dateItem || item.x <= dateItem.x || !key(name) || name.length > 100 || numeric(name) !== null || /^(data|variacao)$/.test(key(name)) || recognized.some((known) => Math.abs(known.x - x) < 12) || otherCenters.some((known) => Math.abs(known - x) < 12)) continue;
+        if (key(name) === "indice") {
+          const title = headerItems.filter((part) => part.y > item.y && Math.abs(part.x + part.width / 2 - x) < 18).sort((a, b) => b.y - a.y).map((part) => part.text.trim()).join(" ");
+          if (/tabela res\.\s*cnj/i.test(title)) continue;
+          name = title ? `Índice acumulado — ${title} (composição histórica)` : `Índice acumulado — coluna ${Math.round(x)} (identificação necessária)`;
+        }
         recognized.push({ name, x });
-        warnings.add("Há coluna de PDF sem identificação automática; confira e selecione-a manualmente quando necessário.");
+        if (!name.includes("composição histórica")) warnings.add("Há coluna de PDF sem identificação automática; confira e selecione-a manualmente quando necessário.");
       }
     }
     // Títulos do TJSP podem estar quebrados em linhas centralizadas. O índice
@@ -112,18 +118,20 @@ export function extractPdfTable(pages: PdfPageText[], fileName: string): ParsedD
       const title = key(fragments);
       if (/\b303\s+19\b/.test(title) && /\bipca\b/.test(title)) {
         recognized.push({ name: "Tabela CNJ 303/2019 — índice acumulado (verifique a composição histórica)", x: center });
-        warnings.add("A tabela CNJ é um índice acumulado com composição histórica. Confira sua aplicabilidade antes de associá-la a uma série.");
       }
     }
     if (recognized.length) {
+      // O PDF TJSP repete o mesmo rótulo em linhas consecutivas do cabeçalho.
+      // Essas repetições na mesma posição são a mesma coluna, não candidatas.
+      const unique = recognized.filter((item, index) => !recognized.slice(0, index).some((previous) => previous.name === item.name && Math.abs(previous.x - item.x) < 2));
       const centers = [...recognized.map((item) => item.x), ...otherCenters];
       const score = (x: number) => lines.filter((line) => line.some((item) => month(item.text)) && line.some((item) => numeric(item.text) !== null && Math.abs(item.x + item.width / 2 - x) < 20 && centers.every((other) => Math.abs(other - x) < 1 || Math.abs(item.x + item.width / 2 - x) < Math.abs(item.x + item.width / 2 - other)))).length;
-      columns = [...new Set(recognized.map((item) => item.name))].map((name) => {
-        const candidates = recognized.filter((item) => item.name === name).sort((a, b) => score(b.x) - score(a.x) || a.x - b.x);
-        if (candidates.length > 1) warnings.add(`Mais de uma coluna ${name} foi encontrada na página ${page + 1}; foi escolhida a que contém mais valores. Confira a escolha na tabela original.`);
+      columns = [...new Set(unique.map((item) => item.name))].map((name) => {
+        const candidates = unique.filter((item) => item.name === name).sort((a, b) => score(b.x) - score(a.x) || a.x - b.x);
+        if (candidates.length > 1) warnings.add(`Mais de uma coluna ${name} foi encontrada em uma ou mais páginas; foi escolhida a que contém mais valores. Confira a escolha na tabela original.`);
         return candidates[0];
       }).sort((a, b) => a.x - b.x);
-      guards = [...otherCenters, ...recognized.filter((item) => !columns.includes(item)).map((item) => item.x)];
+      guards = [...otherCenters, ...unique.filter((item) => !columns.includes(item)).map((item) => item.x)];
       for (const col of columns) seenColumns.add(col.name);
       headerPage = page + 1;
     }
@@ -154,6 +162,5 @@ export function extractPdfTable(pages: PdfPageText[], fileName: string): ParsedD
     }
   }
   if (!allRecords.size) throw new Error("Nenhuma tabela mensal identificável foi encontrada no PDF com texto selecionável.");
-  warnings.add("Confira os cabeçalhos, a cobertura e os valores extraídos com a tabela enviada.");
   return { fileName, sheetName: "Tabela de PDF", headerRow: headerPage, dateColumn: 0, columns: ["Competência", ...seenColumns], records: [...allRecords.values()].sort((a, b) => a.month.localeCompare(b.month)), warnings: [...warnings], pageCount: pages.length };
 }

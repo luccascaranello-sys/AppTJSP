@@ -4,7 +4,7 @@ import { priorMonth } from "./monthlySeries";
 
 export type RequiredMonths = Partial<Record<SeriesPurpose, string[]>>;
 
-/** Identifica as competências de cada série, inclusive o IPCA-15 anterior à taxa legal. */
+/** Identifica as competências de cada série, inclusive o IPCA anterior à taxa legal. */
 export function requiredMonths(nature: ExactNature, start: string, end: string): RequiredMonths {
   rulesOnDate(nature, start);
   rulesOnDate(nature, end);
@@ -21,8 +21,7 @@ export function requiredMonths(nature: ExactNature, start: string, end: string):
     for (const date of dates) {
       const rule = rulesOnDate(nature, date);
       add(rule.correction, key);
-      if (rule.interest === "poupanca") add("poupanca", key);
-      if (rule.interest === "taxa-legal") { add("selic", key); add("ipca-15", priorMonth(key)); }
+      if (rule.interest === "taxa-legal") { add("selic", key); add("ipca", priorMonth(key)); }
     }
     if (key === last) break;
     if (++month === 13) { month = 1; year++; }

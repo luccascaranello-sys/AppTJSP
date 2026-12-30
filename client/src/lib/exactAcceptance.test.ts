@@ -24,17 +24,17 @@ describe("casos numéricos de aceitação com dados fictícios", () => {
     for (const nature of ["servidores", "previdenciaria"] as const) {
       const result = calculateExactInstallment({ nature, installment: { dueDate: "2009-06-30", amount: 3000 }, endDate: "2009-07-01", dataset, series });
       const june = nature === "servidores" ? 0.005 : 0.01;
-      expect(result.interest).toBeCloseTo(3000 * (june / 30 + 0.0062 / 31), 10);
+      expect(result.interest).toBeCloseTo(3000 * (june / 30 + 0.005 / 31), 10);
     }
   });
-  it("usa taxa legal pela razão dos fatores e o IPCA-15 anterior", () => {
-    const dataset = source([["2025-09", 0, 0, 0.5, 0, 0], ["2025-10", 0, 1, 0, 1.5, 0]]);
+  it("usa taxa legal pela razão dos fatores e o IPCA anterior", () => {
+    const dataset = source([["2025-09", 0, 0.5, 2, 0, 0], ["2025-10", 0, 1, 0, 1.5, 0]]);
     const result = calculateExactInstallment({ nature: "tributaria", installment: { dueDate: "2025-10-01", amount: 1000 }, endDate: "2025-10-31", dataset, series });
     expect(result.principal).toBeCloseTo(1010, 10);
     expect(result.interest).toBeCloseTo(1010 * (1.015 / 1.005 - 1), 10);
   });
   it("usa piso zero quando a razão da taxa legal é inferior a um", () => {
-    const dataset = source([["2025-09", 0, 0, 2, 0, 0], ["2025-10", 0, 0, 0, 1, 0]]);
+    const dataset = source([["2025-09", 0, 2, 0, 0, 0], ["2025-10", 0, 0, 0, 1, 0]]);
     const result = calculateExactInstallment({ nature: "tributaria", installment: { dueDate: "2025-10-01", amount: 1000 }, endDate: "2025-10-31", dataset, series });
     expect(result.interest).toBe(0);
   });
