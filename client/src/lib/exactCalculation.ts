@@ -4,7 +4,7 @@ import { createMonthlyLookup, monthlyFactor, priorMonth, type MonthlyLookup, typ
 import type { ParsedDataset } from "./types";
 import { compensationCoverageStart, validateExpropriation, type ExpropriationCase } from "./expropriation";
 import { dailyIntervalFactor, type DailySeriesMap } from "./dailySeries";
-import { ensureTargetCoverage, savingsPeriodStart, savingsRate, targetAt, type SelicTargetTable } from "./selicTarget";
+import { savingsPeriodStart, savingsRate, targetAt, type SelicTargetTable } from "./selicTarget";
 
 export interface ExactInstallment { dueDate: string; amount: number }
 export interface ExactLine { from: string; to: string; rule: ExactRule; factor: number; interestRate: number; interestBase: number; correction: number; interest: number; principal: number; targetPeriod?: string; targetPercent?: number; monthlyInterestRate?: number; selicFactor?: number; priorIpcaFactor?: number }
@@ -68,7 +68,6 @@ export function calculateExactInstallment(input: { nature: ExactNature; installm
       if (from < "2012-05-04") monthlyRate = 0.005;
       else {
         targetPeriod = savingsPeriodStart(installment.dueDate, from);
-        ensureTargetCoverage(input.selicTarget, targetPeriod, through);
         targetPercent = targetAt(input.selicTarget, targetPeriod);
         monthlyRate = savingsRate(targetPercent);
       }

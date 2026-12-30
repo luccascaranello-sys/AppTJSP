@@ -41,7 +41,7 @@ O build estático sai em `dist/public` e usa `/AppTJSP/` como base, o caminho do
 
 ## Publicação
 
-O workflow `.github/workflows/deploy-pages.yml` só executa por acionamento manual (`workflow_dispatch`). GitHub Pages serve a aplicação estática e registra o IP dos visitantes para segurança. Valores, datas, instruções do caso, planilhas e resultados não são enviados; o navegador baixa apenas os arquivos estáticos e, quando solicitado, os assets de modelo fixados. A publicação exige repositório público neste plano do GitHub. Os arquivos legados também ficam acessíveis no repositório, mas não são copiados para o artefato Pages.
+O workflow `.github/workflows/deploy-pages.yml` só executa por acionamento manual (`workflow_dispatch`). GitHub Pages serve a aplicação estática e registra o IP dos visitantes para segurança. Valores, datas, instruções do caso, planilhas e resultados não são enviados. Além dos arquivos estáticos e dos assets de modelo solicitados, o navegador consulta o histórico público da meta SELIC no Banco Central quando necessário; a consulta não contém dados do caso, mas o Banco Central recebe o IP da conexão. A publicação exige repositório público neste plano do GitHub. Os arquivos legados também ficam acessíveis no repositório, mas não são copiados para o artefato Pages.
 
 ## Legado desktop
 

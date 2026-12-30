@@ -108,7 +108,7 @@ export function LegalAiAssistant({ result, nature }: { result: Pick<CalculationR
         <div className="legal-ai-citations"><BookOpenText size={14} /><span>Fonte documental: {generation.citations.map((item) => `p. ${item.page}`).join(", ")} — {generation.citations[0]?.source}.</span></div>
         <p className="legal-ai-disclaimer"><ShieldCheck size={14} />{generation.disclaimer}</p>
       </div>}
-      <p className="legal-ai-privacy">Os valores, datas e orientações do caso são processados no worker deste navegador e não são enviados pela rede. A rede é usada para carregar os arquivos estáticos fixados da aplicação e do modelo. A hospedagem GitHub Pages registra o IP de acesso para segurança. Sem fallback para serviço externo de IA.</p>
+      <p className="legal-ai-privacy">Os valores, datas e orientações do caso são processados no navegador e não são enviados pela rede. Além dos arquivos estáticos e do modelo, o app consulta o histórico público da meta SELIC no Banco Central quando necessário, sem enviar dados do caso; o Banco Central recebe o IP da conexão. A hospedagem GitHub Pages registra o IP de acesso para segurança. Sem fallback para serviço externo de IA.</p>
     </section>
   );
 }

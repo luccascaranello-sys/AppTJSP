@@ -15,7 +15,7 @@ O usuário autorizou novos módulos auxiliares para implementar o plano de atual
 ## Segurança da microIA
 
 - Na edição web, inferência e processamento dos dados do caso acontecem somente no Worker local do navegador, usando WebGPU quando disponível.
-- A edição web não envia valores, datas, instruções do usuário, arquivos de índices ou resultados do cálculo pela rede. Requisições de rede ficam limitadas aos arquivos estáticos da aplicação e aos assets de modelo fixados e verificados.
+- A edição web não envia valores, datas, instruções do usuário, arquivos de índices ou resultados do cálculo pela rede. Além dos arquivos estáticos e dos assets de modelo fixados e verificados, o usuário autorizou uma consulta ao histórico público da meta SELIC do Banco Central: endereço fixo com identificador aleatório descartável para evitar cache, sem dados do caso, sem credenciais e sem referência da página.
 - Nenhuma edição usa fallback para API de IA externa. Se WebGPU, memória ou modelo não estiverem disponíveis, a microIA fica indisponível e o cálculo determinístico continua funcionando.
 - Enquanto a edição desktop legada existir, seus serviços continuam restritos a loopback numérico (`127.0.0.1` ou `::1`) e suas requisições falham em redirecionamentos.
 - Hashes do PDF, do corpus e de cada asset do modelo são fixados no código ou manifesto versionado e verificados antes do uso.
