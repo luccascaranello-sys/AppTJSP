@@ -11,10 +11,18 @@ describe("identificação automática de séries", () => {
     expect(identifySeries(source, "ipca-e").representation).toBe("monthly-percent");
     expect(identifySeries(source, "ipca-15").column).toBe("IPCA-15 — variação mensal (%)");
   });
-  it("exige decisão manual se houver mais de uma coluna candidata", () => {
-    const result = identifySeries(dataset(["Competência", "SELIC mensal (%)", "SELIC acumulada (%)"]), "selic");
+  it("exige decisão manual se houver mais de uma coluna mensal candidata", () => {
+    const result = identifySeries(dataset(["Competência", "SELIC mensal A (%)", "SELIC mensal B (%)"]), "selic");
     expect(result.column).toBeNull();
     expect(result.candidates).toHaveLength(2);
+  });
+  it("identifica mensal SELIC e IPCA-E mesmo quando há competência ausente", () => {
+    const source = dataset(["Competência", "IPCA — variação mensal (%)", "IPCA-E — variação mensal (%)", "SELIC — variação mensal (%)", "SELIC acumulada (%)"]);
+    source.records = [{ month: "2026-12", rowNumber: 1, values: { "IPCA — variação mensal (%)": null, "IPCA-E — variação mensal (%)": 0.5, "SELIC — variação mensal (%)": null, "SELIC acumulada (%)": 30 } }];
+    expect(identifySeries(source, "ipca", ["2026-12"]).column).toBe("IPCA — variação mensal (%)");
+    expect(identifySeries(source, "ipca-e", ["2026-12"]).column).toBe("IPCA-E — variação mensal (%)");
+    expect(identifySeries(source, "selic", ["2026-12"]).column).toBe("SELIC — variação mensal (%)");
+    expect(identifySeries(source, "selic").column).toBe("SELIC — variação mensal (%)");
   });
   it("não presume representação de cabeçalho ambíguo", () => {
     expect(identifySeries(dataset(["Competência", "IPCA-E"]), "ipca-e").representation).toBeNull();

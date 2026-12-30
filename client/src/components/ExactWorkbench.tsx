@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { parseBrazilianAmount } from "@/lib/calculator";
 import { allocateToDates, calculateInstallments, earliestDueDate } from "@/lib/installments";
 import { readIndexFiles } from "@/lib/readIndexFiles";
@@ -56,21 +56,21 @@ export function ExactWorkbench() {
     try { return requiredMonths(nature, coverageStart, end); } catch { return {}; }
   }, [nature, coverageStart, end]);
   const required = Object.keys(months) as ReturnType<typeof requiredSeries>;
+  const effectiveSelection = useMemo(() => ({ ...(dataset ? detectedSeries(dataset, months) : {}), ...selection }), [dataset, months, selection]);
   const activeSeries: SelectedSeriesMap = {};
   for (const purpose of required) {
-    const item = selection[purpose];
+    const item = effectiveSelection[purpose];
     if (!daily[purpose] && item?.column && item.representation) activeSeries[purpose] = { column: item.column, representation: item.representation };
   }
   const activeDaily = required.filter((purpose) => Boolean(daily[purpose]));
   const importWarnings = [...(dataset?.warnings ?? []), ...(Object.values(activeSeries).some((item) => /composição histórica/i.test(item?.column ?? "")) ? ["A série selecionada possui composição histórica; confira sua aplicabilidade ao período."] : [])];
-  useEffect(() => { if (dataset) setSelection((current) => ({ ...detectedSeries(dataset, months), ...current })); }, [dataset, months]);
 
   const invalidate = () => { inputVersion.current++; setResult(null); setTarget(undefined); setError(""); };
   const load = async (files: File[]) => {
     invalidate(); setDataset(null); setSelection({}); setDaily({}); setDailyFile("");
     if (!files.length) return;
     setBusy(true);
-    try { const parsed = await readIndexFiles(files); setDataset(parsed.monthly); setSelection(parsed.monthly ? detectedSeries(parsed.monthly, months) : {}); setDaily(parsed.daily); setDailyFile(parsed.dailyFiles.join("; ")); }
+    try { const parsed = await readIndexFiles(files); setDataset(parsed.monthly); setDaily(parsed.daily); setDailyFile(parsed.dailyFiles.join("; ")); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao ler tabela."); }
     finally { setBusy(false); }
   };
@@ -88,7 +88,7 @@ export function ExactWorkbench() {
       const series: SelectedSeriesMap = {};
       for (const purpose of needed) {
         if (daily[purpose]) continue;
-        const item = selection[purpose];
+        const item = effectiveSelection[purpose];
         if (!item?.column || !item.representation) throw new Error(`Identifique a série ${purpose} e seu formato.`);
         if (!compatibleSeriesColumn(item.column, purpose)) throw new Error(`A coluna escolhida é incompatível com a série ${purpose}.`);
         series[purpose] = { column: item.column, representation: item.representation };
@@ -131,7 +131,7 @@ export function ExactWorkbench() {
     <label className="field-block"><span>Tabelas Markdown ou PDF com texto selecionável</span><input type="file" multiple accept=".md,.pdf,text/markdown,application/pdf" disabled={busy} onChange={(event) => { void load(Array.from(event.target.files ?? [])); event.target.value = ""; }} /><small>O app identifica séries mensais e diárias; cabeçalhos devem indicar a série e seus valores.</small></label>
     <p>A meta SELIC, quando necessária para a poupança, é consultada no Banco Central no momento do cálculo. É necessária conexão com a internet.</p>
     {dailyFile && <p>{dailyFile}: séries diárias {Object.keys(daily).join(", ")}.</p>}
-    {dataset && <>{importWarnings.map((warning) => <p key={warning}>{warning}</p>)}<ExactSeriesSelector dataset={dataset} required={required.filter((purpose) => !daily[purpose])} months={months} value={selection} onChange={(value) => { setSelection(value); invalidate(); }} /></>}
+    {dataset && <>{importWarnings.map((warning) => <p key={warning}>{warning}</p>)}<ExactSeriesSelector dataset={dataset} required={required.filter((purpose) => !daily[purpose])} months={months} value={effectiveSelection} onChange={(purpose, value) => { setSelection((current) => ({ ...current, [purpose]: value })); invalidate(); }} /></>}
     {error && <p role="alert">{error}</p>}
     <button className="primary-action" type="button" onClick={() => void run()} disabled={busy}>{busy ? "Aguarde..." : "Calcular"}</button>
     {result && nature && <div className="result-section" aria-live="polite"><h3>Resultado</h3><p>Original: {money(result.original)} · Principal: {money(result.principal)} · Juros: {money(result.interest)} · Total: {money(result.total)}</p><button className="secondary-action" type="button" onClick={download}>Exportar memória CSV</button>{result.installments.map((item, index) => <details key={index}><summary>Parcela {index + 1}, vencimento {item.dueDate}: {money(item.total)}</summary>{item.lines.map((line) => <p key={line.from}>{line.from} a {line.to}: {line.rule.correction}, {line.rule.interest}; correção {money(line.correction)}, juros {money(line.interest)}{line.targetPeriod && `; meta em ${line.targetPeriod}: ${line.targetPercent}% ao ano; taxa mensal ${((line.monthlyInterestRate ?? 0) * 100).toFixed(6)}%`}{line.selicFactor !== undefined && `; fatores SELIC ${line.selicFactor} e IPCA anterior ${line.priorIpcaFactor}`}</p>)}</details>)}<section className="minute-area"><h3>Texto para revisão</h3><button className="secondary-action" type="button" onClick={() => void copyMinute()}>{copied ? "Copiado" : "Copiar texto"}</button><div className="minute-text" style={{ whiteSpace: "pre-wrap" }} tabIndex={0}>{minute}</div></section><LegalAiAssistant nature={nature} result={{ coverageStart, coverageEnd: end, originalAmount: result.original, correctedPrincipal: result.principal, interestTotal: result.interest, chargesTotal: 0, total: result.total, policyLabel: "Datas exatas inclusivas; SELIC única de 01/01/2022 a 09/09/2025; desde 10/09/2025, IPCA e taxa legal simples: máximo de SELIC acumulada dividida pelo fator IPCA do IBGE anterior (regra personalizada) menos 1 e zero. Regimes anteriores dependem da natureza e constam no memorial.", roundingLabel: "Sem arredondamento intermediário; valores monetários exibidos em centavos." }} /></div>}

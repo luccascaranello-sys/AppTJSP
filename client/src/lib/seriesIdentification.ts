@@ -35,13 +35,13 @@ export function identifySeries(dataset: ParsedDataset, purpose: SeriesPurpose, m
   });
   const lookup = months.length && candidates.length ? createMonthlyLookup(dataset) : undefined;
   let column = candidates.length === 1 ? candidates[0] : null;
-  if (column && months.length) {
-    const representation = representationOf(column);
-    if (representation) {
-      try { for (const month of months) monthlyFactor(dataset, { column, representation }, month, purpose, lookup); }
-      catch { column = null; }
-    }
-  }
+  // Reconhecer uma coluna e verificar sua cobertura são operações distintas:
+  // uma lacuna não transforma um cabeçalho inequívoco em escolha manual.
+  const monthly = candidates.filter((name) => {
+    const representation = representationOf(name);
+    return representation === "monthly-percent" || representation === "monthly-factor";
+  });
+  if (!column && monthly.length === 1) column = monthly[0];
   if (!column && months.length && candidates.length > 1) {
     const usable = candidates.flatMap((name) => {
       const representation = representationOf(name);

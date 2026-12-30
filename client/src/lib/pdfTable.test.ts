@@ -96,7 +96,8 @@ describe("leitura de tabela PDF", () => {
     expect(column).toBeTruthy();
     expect(result.records[0].values[column!]).toBe(1234.56);
     expect(representationOf(column!)).toBe("index-level");
-    expect(identifySeries(result, "ipca-e", ["2022-01"]).column).toBeNull();
+    expect(identifySeries(result, "ipca-e", ["2022-01"]).column).toBe("IPCA-E — variação mensal (%)");
+    expect(result.records[0].values["IPCA-E — variação mensal (%)"]).toBeNull();
     expect(result.warnings.join(" ")).not.toMatch(/composição histórica/);
   });
 });
